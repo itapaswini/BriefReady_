@@ -1,0 +1,51 @@
+from typing import Literal, Optional
+from pydantic import BaseModel, Field, field_validator
+
+class AnalyzeRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=8000)
+    sample_id: Optional[Literal["dental_clinic", "ecommerce", "fitness_app"]] = None
+    
+    @field_validator("text")
+    @classmethod
+    def validate_text(cls, value):
+        if not value.strip():
+            raise ValueError("Request text cannot be empty or whitespace.")
+        return value
+
+class ExtractedItem(BaseModel):
+    id: str
+    category: Literal["deliverable", "feature", "constraint", "deadline", "responsibility"]
+    status: Literal["Confirmed", "Unclear"]
+    summary: str
+    source_quote: str
+    start: Optional[int] = None
+    end: Optional[int] = None
+    clarification_note: Optional[str] = None
+
+
+class MissingDimension(BaseModel):
+    dimension: Literal[
+        "pages_or_scope",
+        "core_features",
+        "content_ownership",
+        "deadline",
+        "definition_of_done",
+    ]
+    reason: str
+
+
+class ClientQuestion(BaseModel):
+    priority: int = Field(..., ge=1, le=5)
+    related_to: str
+    question: str
+
+
+class BriefAnalysisResponse(BaseModel):
+    original_text: str
+    extracted_items: list[ExtractedItem]
+    missing_dimensions: list[MissingDimension]
+    draft_brief: dict[str, str]
+    deliverables_checklist: list[str]
+    client_questions: list[ClientQuestion]
+    ambiguity_score: int = Field(..., ge=0, le=100)
+    used_fallback: bool = False
