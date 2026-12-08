@@ -9,10 +9,13 @@ from app.samples import SAMPLES
 from app.schemas.brief import (
     AnalyzeRequest,
     BriefAnalysisResponse,
+    ReconcileRequest,
+    ReconcileResponse,
 )
 from app.services.extraction import extract_requirements
 from app.services.verification import verify_extracted_items
 from app.services.brief_builder import build_brief_response
+from app.services.reconciliation import reconcile_client_answers
 
 logger = logging.getLogger("briefready.analyze")
 router = APIRouter()
@@ -110,7 +113,6 @@ def analyze_request(
             2,
         )
 
-        # Log the error type, not the client's original request.
         logger.error(
             "analyze_failed error_type=%s elapsed_ms=%s",
             type(exc).__name__,
@@ -138,6 +140,56 @@ def analyze_request(
         len(response.missing_dimensions),
         elapsed_ms,
         response.used_fallback,
+    )
+
+    return response
+
+
+@router.post("/api/reconcile", response_model=ReconcileResponse)
+def reconcile_request(
+    payload: ReconcileRequest,
+    request: Request,
+) -> ReconcileResponse:
+
+    client_ip = request.client.host if request.client else "unknown"
+    _check_rate_limit(client_ip)
+
+    start_time = time.perf_counter()
+
+    try:
+        response = reconcile_client_answers(payload)
+
+    except Exception as exc:
+        elapsed_ms = round(
+            (time.perf_counter() - start_time) * 1000,
+            2,
+        )
+
+        logger.error(
+            "reconciliation_failed error_type=%s elapsed_ms=%s",
+            type(exc).__name__,
+            elapsed_ms,
+        )
+
+        raise HTTPException(
+            status_code=502,
+            detail=(
+                "The clarification service could not process your answers. "
+                "Please try again shortly."
+            ),
+        ) from None
+
+    elapsed_ms = round(
+        (time.perf_counter() - start_time) * 1000,
+        2,
+    )
+
+    logger.info(
+        "reconciliation_completed status=200 answers=%d "
+        "added_items=%d elapsed_ms=%s",
+        response.answered_questions,
+        len(response.added_items),
+        elapsed_ms,
     )
 
     return response

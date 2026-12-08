@@ -13,8 +13,7 @@ MAX_ITEMS = 40
 EXTRACTION_PROMPT = """
 You are the requirement extraction engine for BriefReady.
 
-Your task is to extract explicitly stated project requirements
-from the client's original request.
+Extract explicitly stated project requirements from the client's request.
 
 Extract these categories:
 - deliverable: websites, applications, pages, documents, and other outputs
@@ -23,22 +22,31 @@ Extract these categories:
 - deadline: dates, timelines, and delivery milestones
 - responsibility: who provides content, assets, or other resources
 
-IMPORTANT RULES:
+STRICT EVIDENCE RULES:
 
-1. Extract only information explicitly stated in the request.
-2. Never invent requirements, dates, features, or responsibilities.
-3. Every extracted item MUST contain an exact quotation copied
-   from the original request.
-4. Do not paraphrase or correct the source quotation.
-5. Use "Confirmed" only when the requirement is explicitly stated.
-6. Use "Unclear" when the wording is vague, subjective,
-   incomplete, or needs clarification.
-7. Terms such as modern, simple, attractive, ASAP, quickly,
-   scalable, and user-friendly are generally Unclear unless
-   the request provides measurable clarification.
-8. Do not treat assumptions as confirmed requirements.
-9. Avoid duplicate items.
-10. If no requirements can be extracted, return an empty list.
+1. Every source_quote MUST be one continuous, exact substring
+   copied from the original request.
+2. Never use ellipses, summaries, paraphrases, or corrected wording
+   inside source_quote.
+3. Never combine separate sentences into one source_quote.
+4. Preserve the original spelling, punctuation, and wording.
+5. If you cannot quote the requirement exactly, do not extract it.
+6. Do not invent requirements or infer unstated responsibilities.
+7. Keep the project type exactly as stated. An app is not a website.
+   A website is not a mobile app.
+8. Do not convert app requirements into website requirements,
+   or website requirements into mobile app requirements.
+9. Extract who provides or creates each asset separately.
+10. If two statements assign the same responsibility to different
+    parties, preserve both statements. Do not silently resolve
+    the contradiction.
+11. Use Confirmed only for explicitly stated, verifiable requirements.
+12. Use Unclear for subjective or incomplete requirements.
+13. Terms such as modern, simple, attractive, ASAP, quickly,
+    scalable, and user-friendly are generally Unclear unless
+    measurable details are provided.
+14. Avoid duplicate items.
+15. If no requirements can be extracted, return an empty list.
 
 Return ONLY valid JSON. Do not include Markdown fences,
 explanations, or text outside the JSON.
@@ -52,7 +60,7 @@ Use exactly this structure:
       "category": "deliverable",
       "status": "Confirmed",
       "summary": "A concise description",
-      "source_quote": "An exact quotation from the request",
+      "source_quote": "An exact continuous quotation",
       "clarification_note": null
     }
   ]
@@ -73,7 +81,6 @@ def _extract_json(response_text: str) -> dict:
 
     cleaned = response_text.strip()
 
-    # Remove optional Markdown code fences.
     cleaned = re.sub(
         r"^```(?:json)?\s*",
         "",
@@ -90,9 +97,7 @@ def _extract_json(response_text: str) -> dict:
         ) from exc
 
     if not isinstance(result, dict):
-        raise ValueError(
-            "Gemma response must be a JSON object."
-        )
+        raise ValueError("Gemma response must be a JSON object.")
 
     return result
 
@@ -110,11 +115,7 @@ def extract_requirements(
             "Client request exceeds the 8000-character limit."
         )
 
-    prompt = (
-        EXTRACTION_PROMPT
-        + "\n"
-        + original_text
-    )
+    prompt = EXTRACTION_PROMPT + "\n" + original_text
 
     response_text = generate_text(
         prompt=prompt,
@@ -122,7 +123,6 @@ def extract_requirements(
     )
 
     result = _extract_json(response_text)
-
     raw_items = result.get("items")
 
     if not isinstance(raw_items, list):
@@ -143,7 +143,7 @@ def extract_requirements(
                 f"Extracted item {index} is not a JSON object."
             )
 
-        # Do not trust model-generated offsets.
+        # Never trust model-generated IDs or offsets.
         raw_item = dict(raw_item)
         raw_item["id"] = f"item-{index}"
         raw_item["start"] = None

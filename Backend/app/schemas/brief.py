@@ -1,10 +1,15 @@
+
 from typing import Literal, Optional
+
 from pydantic import BaseModel, Field, field_validator
+
 
 class AnalyzeRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=8000)
-    sample_id: Optional[Literal["dental_clinic", "ecommerce", "fitness_app"]] = None
-    
+    sample_id: Optional[
+        Literal["dental_clinic", "ecommerce", "fitness_app"]
+    ] = None
+
     @field_validator("text")
     @classmethod
     def validate_text(cls, value):
@@ -12,15 +17,30 @@ class AnalyzeRequest(BaseModel):
             raise ValueError("Request text cannot be empty or whitespace.")
         return value
 
+
 class ExtractedItem(BaseModel):
     id: str
-    category: Literal["deliverable", "feature", "constraint", "deadline", "responsibility"]
+    category: Literal[
+        "deliverable",
+        "feature",
+        "constraint",
+        "deadline",
+        "responsibility",
+    ]
     status: Literal["Confirmed", "Unclear"]
     summary: str
     source_quote: str
     start: Optional[int] = None
     end: Optional[int] = None
     clarification_note: Optional[str] = None
+
+    source_type: Literal[
+        "original_request",
+        "clarification_answer",
+    ] = "original_request"
+
+    source_question: Optional[str] = None
+    resolved_by: Optional[str] = None
 
 
 class MissingDimension(BaseModel):
@@ -49,3 +69,37 @@ class BriefAnalysisResponse(BaseModel):
     client_questions: list[ClientQuestion]
     ambiguity_score: int = Field(..., ge=0, le=100)
     used_fallback: bool = False
+
+
+class ClarificationAnswer(BaseModel):
+    question: str = Field(..., min_length=1, max_length=500)
+    answer: str = Field(..., min_length=1, max_length=2000)
+
+    @field_validator("question", "answer")
+    @classmethod
+    def validate_not_blank(cls, value):
+        if not value.strip():
+            raise ValueError("This field cannot be empty.")
+        return value.strip()
+
+
+class ReconcileRequest(BaseModel):
+    original_text: str = Field(..., min_length=1, max_length=8000)
+    answers: list[ClarificationAnswer] = Field(
+        ...,
+        min_length=1,
+        max_length=5,
+    )
+
+    @field_validator("original_text")
+    @classmethod
+    def validate_original_text(cls, value):
+        if not value.strip():
+            raise ValueError("Original request cannot be empty.")
+        return value.strip()
+
+
+class ReconcileResponse(BaseModel):
+    revised_analysis: BriefAnalysisResponse
+    added_items: list[ExtractedItem]
+    answered_questions: int
