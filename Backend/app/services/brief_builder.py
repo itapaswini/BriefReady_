@@ -69,8 +69,6 @@ _TRAFFIC_PATTERN = re.compile(
 )
 
 
-# Only actual project content or assets count as ownership evidence.
-# Reference designs and websites used for visual guidance do not qualify.
 _CONTENT_OWNERSHIP_PATTERN = re.compile(
     r"\b(?:"
     r"(?:client|customer|we|our team|your team)\s+"
@@ -250,16 +248,46 @@ def enforce_vague_term_rules(
 
 
 def _classify_item_dimension(item: ExtractedItem) -> Dimension:
-    """Map an extracted requirement to one of the five dimensions."""
+    """Map evidence to the most specific brief dimension."""
 
     combined = f"{item.summary} {item.source_quote}".lower()
+    quote = item.source_quote.lower()
     note = (item.clarification_note or "").lower()
 
-    # Project-type contradictions are always scope issues.
     if "project-type conflict:" in note:
         return "pages_or_scope"
 
-    # Deadline.
+    if re.search(
+        r"\b(?:acceptance criteria|sign[-.]off|approved by|"
+        r"client approval|client approves|testing|qa|deployment|hosting|"
+        r"handoff|completion criteria|done when|complete when|"
+        r"project is complete|feature testing|all tests pass)\b",
+        combined,
+    ):
+        return "definition_of_done"
+
+    if re.search(
+        r"\b(?:design|aesthetic|visual|ui|ux|layout|typography|"
+        r"colour|color|interface|reference design|brand guidelines|"
+        r"wireframe|logo usage)\b",
+        combined,
+    ):
+        return "core_features"
+
+    if (
+        _CONTENT_OWNERSHIP_PATTERN.search(quote)
+        or (
+            item.category == "responsibility"
+            and re.search(
+                r"\b(?:copy|content|text|images?|photos?|pictures?|"
+                r"logos?|brand assets?|product data|catalogue data|"
+                r"catalog data)\b",
+                combined,
+            )
+        )
+    ):
+        return "content_ownership"
+
     if item.category == "deadline" or re.search(
         r"\b(?:deadline|due date|delivery date|launch date|"
         r"target date|go live by|deliver by|launch by|"
@@ -268,35 +296,6 @@ def _classify_item_dimension(item: ExtractedItem) -> Dimension:
     ):
         return "deadline"
 
-    # Content ownership.
-    if item.category == "responsibility" or re.search(
-        r"\b(?:logo|copy|content|photos?|images?|assets?|"
-        r"branding|product data|provide|supplied by|"
-        r"responsible for|we have .* ready)\b",
-        combined,
-    ):
-        return "content_ownership"
-
-    # Definition of done.
-    if re.search(
-        r"\b(?:acceptance criteria|sign[-.]off|approval|"
-        r"approved by|testing|qa|deployment|hosting|"
-        r"handoff|completion criteria|done when|"
-        r"all tests pass)\b",
-        combined,
-    ):
-        return "definition_of_done"
-
-    # Design and UX.
-    if re.search(
-        r"\b(?:design|aesthetic|visual|ui|ux|layout|"
-        r"typography|colour|color|interface|reference design|"
-        r"brand guidelines|wireframe)\b",
-        combined,
-    ):
-        return "core_features"
-
-    # Pages and project scope.
     if item.category == "deliverable" or re.search(
         r"\b(?:pages?|screens?|website|mobile app|"
         r"e[-.]commerce store|platform|ios|android|"
@@ -333,30 +332,55 @@ def _has_bounded_scope(item: ExtractedItem) -> bool:
     return has_count or has_boundary
 
 
+def _has_multiple_named_pages(items: list[ExtractedItem]) -> bool:
+    """Recognize a client-provided list of distinct named website pages."""
+
+    page_names: set[str] = set()
+    page_pattern = re.compile(
+        r"\b(home|about|services?|contact|faq|pricing|"
+        r"products?|product detail|cart|checkout|blog|"
+        r"portfolio|team|careers?|testimonials?)\s+pages?\b",
+        re.IGNORECASE,
+    )
+
+    for item in items:
+        if item.status != "Confirmed" or item.category != "deliverable":
+            continue
+
+        text = f"{item.summary} {item.source_quote}"
+        match = page_pattern.search(text)
+
+        if match:
+            page_names.add(match.group(1).casefold().rstrip("s"))
+
+    return len(page_names) >= 2
+
+
 def _dimension_is_satisfied(
     dimension: str,
     items: list[ExtractedItem],
 ) -> bool:
     """Require explicit, verified evidence before satisfying a dimension."""
 
-    for item in items:
-        if item.resolved_by:
-            continue
+    eligible = [
+        item
+        for item in items
+        if not item.resolved_by
+        and item.status == "Confirmed"
+        and _classify_item_dimension(item) == dimension
+    ]
 
-        if item.status != "Confirmed":
-            continue
+    if dimension == "pages_or_scope":
+        return (
+            any(_has_bounded_scope(item) for item in eligible)
+            or _has_multiple_named_pages(eligible)
+        )
 
-        if _classify_item_dimension(item) != dimension:
-            continue
-
+    for item in eligible:
         text = f"{item.summary} {item.source_quote}".lower()
         quote = item.source_quote
 
-        if dimension == "pages_or_scope":
-            if _has_bounded_scope(item):
-                return True
-
-        elif dimension == "core_features":
+        if dimension == "core_features":
             if item.category == "feature":
                 return True
 
@@ -377,8 +401,10 @@ def _dimension_is_satisfied(
         elif dimension == "definition_of_done":
             if re.search(
                 r"\b(?:acceptance criteria|sign[-.]off|"
-                r"approved by|all tests pass|"
-                r"completion criteria|done when)\b",
+                r"approved by|client approval|client approves|"
+                r"all tests pass|all agreed features pass testing|"
+                r"feature testing|completion criteria|done when|"
+                r"complete when|project is complete)\b",
                 text,
             ):
                 return True
@@ -545,7 +571,6 @@ def build_brief_response(
 
         if satisfied:
             draft_brief[dimension] = confirmed_text
-
         else:
             missing_dimensions.append(
                 MissingDimension(
@@ -566,7 +591,6 @@ def build_brief_response(
             else:
                 draft_brief[dimension] = "To be confirmed"
 
-    # Prioritized clarification questions.
     questions: list[ClientQuestion] = []
     asked_dimensions: set[str] = set()
     seen_topics: set[str] = set()
@@ -600,7 +624,6 @@ def build_brief_response(
             )
         )
 
-    # Fill remaining slots with missing dimensions.
     for missing in missing_dimensions:
         if len(questions) >= 5:
             break
@@ -620,7 +643,6 @@ def build_brief_response(
             )
         )
 
-    # Deliverables checklist.
     deliverables_checklist: list[str] = []
 
     scope_items = [
@@ -680,7 +702,6 @@ def build_brief_response(
         if action not in deliverables_checklist:
             deliverables_checklist.append(action)
 
-    # Deterministic ambiguity score.
     total_items = len(active_items)
 
     unclear_count = sum(
