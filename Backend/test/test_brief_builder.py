@@ -1,4 +1,6 @@
 
+from typing import Literal
+
 from app.schemas.brief import ExtractedItem
 from app.services.brief_builder import (
     _classify_item_dimension,
@@ -10,10 +12,16 @@ from app.services.brief_builder import (
 
 
 def make_item(
-    quote,
-    summary="Test requirement",
-    category="feature",
-    status="Confirmed",
+    quote: str,
+    summary: str = "Test requirement",
+    category: Literal[
+        "deliverable",
+        "feature",
+        "constraint",
+        "deadline",
+        "responsibility",
+    ] = "feature",
+    status: Literal["Confirmed", "Unclear"] = "Confirmed",
 ):
     return ExtractedItem(
         id="test-1",
@@ -30,6 +38,7 @@ def test_multiple_vague_terms_are_downgraded():
     result = enforce_vague_term_rules([item])
 
     assert result[0].status == "Unclear"
+    assert result[0].clarification_note is not None
     assert "quick" in result[0].clarification_note.lower()
     assert "modern" in result[0].clarification_note.lower()
 
@@ -56,27 +65,15 @@ def test_modern_is_not_overridden_by_page_count():
 
 
 def test_unbounded_website_does_not_satisfy_scope():
-    item = make_item(
-        "website",
-        category="deliverable",
-    )
+    item = make_item("website", category="deliverable")
 
-    assert not _dimension_is_satisfied(
-        "pages_or_scope",
-        [item],
-    )
+    assert not _dimension_is_satisfied("pages_or_scope", [item])
 
 
 def test_bounded_website_satisfies_scope():
-    item = make_item(
-        "5-page website",
-        category="deliverable",
-    )
+    item = make_item("5-page website", category="deliverable")
 
-    assert _dimension_is_satisfied(
-        "pages_or_scope",
-        [item],
-    )
+    assert _dimension_is_satisfied("pages_or_scope", [item])
 
 
 def test_feature_satisfies_core_features():
@@ -85,10 +82,7 @@ def test_feature_satisfies_core_features():
         category="feature",
     )
 
-    assert _dimension_is_satisfied(
-        "core_features",
-        [item],
-    )
+    assert _dimension_is_satisfied("core_features", [item])
 
 
 def test_generic_responsibility_does_not_satisfy_content_ownership():
@@ -97,10 +91,7 @@ def test_generic_responsibility_does_not_satisfy_content_ownership():
         category="responsibility",
     )
 
-    assert not _dimension_is_satisfied(
-        "content_ownership",
-        [item],
-    )
+    assert not _dimension_is_satisfied("content_ownership", [item])
 
 
 def test_explicit_logo_ownership_satisfies_content_ownership():
@@ -109,10 +100,7 @@ def test_explicit_logo_ownership_satisfies_content_ownership():
         category="responsibility",
     )
 
-    assert _dimension_is_satisfied(
-        "content_ownership",
-        [item],
-    )
+    assert _dimension_is_satisfied("content_ownership", [item])
 
 
 def test_may_does_not_count_as_a_concrete_deadline():
@@ -121,10 +109,7 @@ def test_may_does_not_count_as_a_concrete_deadline():
         category="deadline",
     )
 
-    assert not _dimension_is_satisfied(
-        "deadline",
-        [item],
-    )
+    assert not _dimension_is_satisfied("deadline", [item])
 
 
 def test_explicit_date_satisfies_deadline():
@@ -133,10 +118,7 @@ def test_explicit_date_satisfies_deadline():
         category="deadline",
     )
 
-    assert _dimension_is_satisfied(
-        "deadline",
-        [item],
-    )
+    assert _dimension_is_satisfied("deadline", [item])
 
 
 def test_quick_feature_is_not_automatically_a_deadline():
@@ -154,10 +136,7 @@ def test_acceptance_criteria_satisfies_definition_of_done():
         category="constraint",
     )
 
-    assert _dimension_is_satisfied(
-        "definition_of_done",
-        [item],
-    )
+    assert _dimension_is_satisfied("definition_of_done", [item])
 
 
 def test_empty_items_produce_all_missing_dimensions():
@@ -217,3 +196,48 @@ def test_ambiguity_score_stays_within_valid_range():
     )
 
     assert 0 <= response.ambiguity_score <= 100
+
+
+def test_named_page_list_satisfies_scope_without_numeric_page_count():
+    items = [
+        make_item("E-commerce store", category="deliverable"),
+        make_item("Home page", category="deliverable"),
+        make_item("About page", category="deliverable"),
+        make_item("Services page", category="deliverable"),
+        make_item("Contact page", category="deliverable"),
+        make_item("FAQ page", category="deliverable"),
+    ]
+
+    assert _dimension_is_satisfied("pages_or_scope", items)
+
+
+def test_completion_testing_and_client_approval_are_definition_of_done():
+    item = make_item(
+        "The project is complete when all agreed features pass testing "
+        "and the client approves the result.",
+        category="deadline",
+    )
+
+    assert _classify_item_dimension(item) == "definition_of_done"
+    assert _dimension_is_satisfied("definition_of_done", [item])
+
+
+def test_brand_guidelines_are_not_content_ownership():
+    item = make_item(
+        "Follow the existing brand guidelines, including colours, "
+        "typography, and logo usage.",
+        category="responsibility",
+    )
+
+    assert _classify_item_dimension(item) == "core_features"
+    assert not _dimension_is_satisfied("content_ownership", [item])
+
+
+def test_client_image_provision_is_content_ownership():
+    item = make_item(
+        "The client will provide all required images and photographs.",
+        category="responsibility",
+    )
+
+    assert _classify_item_dimension(item) == "content_ownership"
+    assert _dimension_is_satisfied("content_ownership", [item])
