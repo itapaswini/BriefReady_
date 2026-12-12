@@ -1,5 +1,5 @@
 
-from typing import Literal
+from typing import Literal, Optional
 
 from app.schemas.brief import ExtractedItem
 from app.services.brief_builder import (
@@ -13,7 +13,7 @@ from app.services.brief_builder import (
 
 def make_item(
     quote: str,
-    summary: str = "Test requirement",
+    summary: Optional[str] = None,
     category: Literal[
         "deliverable",
         "feature",
@@ -27,7 +27,7 @@ def make_item(
         id="test-1",
         category=category,
         status=status,
-        summary=summary,
+        summary=summary or quote,
         source_quote=quote,
     )
 
@@ -70,10 +70,10 @@ def test_unbounded_website_does_not_satisfy_scope():
     assert not _dimension_is_satisfied("pages_or_scope", [item])
 
 
-def test_bounded_website_satisfies_scope():
+def test_page_count_without_named_pages_does_not_satisfy_scope():
     item = make_item("5-page website", category="deliverable")
 
-    assert _dimension_is_satisfied("pages_or_scope", [item])
+    assert not _dimension_is_satisfied("pages_or_scope", [item])
 
 
 def test_feature_satisfies_core_features():
@@ -94,13 +94,13 @@ def test_generic_responsibility_does_not_satisfy_content_ownership():
     assert not _dimension_is_satisfied("content_ownership", [item])
 
 
-def test_explicit_logo_ownership_satisfies_content_ownership():
+def test_logo_readiness_alone_does_not_satisfy_content_ownership():
     item = make_item(
         "We have our logo ready",
         category="responsibility",
     )
 
-    assert _dimension_is_satisfied("content_ownership", [item])
+    assert not _dimension_is_satisfied("content_ownership", [item])
 
 
 def test_may_does_not_count_as_a_concrete_deadline():
@@ -241,3 +241,35 @@ def test_client_image_provision_is_content_ownership():
 
     assert _classify_item_dimension(item) == "content_ownership"
     assert _dimension_is_satisfied("content_ownership", [item])
+
+
+def test_extra_confirmed_requirement_does_not_dilute_uncertainty():
+    unclear = make_item(
+        "modern website",
+        category="deliverable",
+        status="Unclear",
+    )
+
+    confirmed_one = make_item(
+        "5-page website",
+        category="deliverable",
+    )
+    confirmed_one.id = "test-2"
+
+    confirmed_two = make_item(
+        "6-page website",
+        category="deliverable",
+    )
+    confirmed_two.id = "test-3"
+
+    first = build_brief_response(
+        original_text="Build a modern website.",
+        verified_items=[unclear, confirmed_one],
+    )
+
+    second = build_brief_response(
+        original_text="Build a modern website.",
+        verified_items=[unclear, confirmed_one, confirmed_two],
+    )
+
+    assert second.ambiguity_score == first.ambiguity_score

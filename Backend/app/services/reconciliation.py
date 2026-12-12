@@ -18,46 +18,125 @@ from app.services.brief_builder import (
 logger = logging.getLogger("briefready.reconciliation")
 
 
+def _normalise(value: str) -> str:
+    return re.sub(r"\s+", " ", value.casefold()).strip()
+
+
+def _question_dimension(question: str) -> str | None:
+    text = _normalise(question)
+
+    patterns = {
+        "pages_or_scope": (
+            r"\bpages?\b",
+            r"\bscreens?\b",
+            r"\bscope\b",
+            r"\bdeliverables?\b",
+            r"\bmodules?\b",
+            r"\bsections?\b",
+        ),
+        "core_features": (
+            r"\bfeatures?\b",
+            r"\bfunctional(?:ity)?\b",
+            r"\bintegrat(?:ion|e)\b",
+            r"\bworkflow\b",
+            r"\bbooking\b",
+            r"\bpayment\b",
+            r"\bform\b",
+        ),
+        "content_ownership": (
+            r"\bcontent\b",
+            r"\bcopy\b",
+            r"\bimages?\b",
+            r"\bphotos?\b",
+            r"\bassets?\b",
+            r"\bownership\b",
+            r"\bprovide\b",
+        ),
+        "deadline": (
+            r"\bdeadline\b",
+            r"\bwhen\b",
+            r"\bdate\b",
+            r"\blaunch\b",
+            r"\btimeline\b",
+            r"\bmilestone\b",
+        ),
+        "definition_of_done": (
+            r"\bacceptance\b",
+            r"\bsign[- ]?off\b",
+            r"\btesting\b",
+            r"\bcompletion\b",
+            r"\bdeployment\b",
+        ),
+        "design_constraints": (
+            r"\bdesign\b",
+            r"\bvisual\b",
+            r"\bstyle\b",
+            r"\bbranding\b",
+            r"\bcolour\b",
+            r"\bcolor\b",
+            r"\btypography\b",
+        ),
+    }
+
+    for dimension, dimension_patterns in patterns.items():
+        if any(re.search(pattern, text) for pattern in dimension_patterns):
+            return dimension
+
+    return None
+
+
 def _question_addresses_item(
     question: str,
     item: ExtractedItem,
 ) -> bool:
-    question_text = question.casefold()
+    question_text = _normalise(question)
+    item_text = _normalise(
+        f"{item.source_quote} {item.summary}"
+    )
 
     ignored_words = {
         "the", "and", "for", "with", "from",
         "that", "this", "what", "when", "which",
         "you", "your", "can", "does", "should",
-        "have", "need", "launch", "date",
+        "have", "need", "will", "would", "could",
+        "how", "many", "much", "about", "please",
+        "tell", "confirm", "provide",
     }
 
-    terms = set(
-        re.findall(
-            r"\b[a-z0-9]+\b",
-            f"{item.source_quote} {item.summary}".casefold(),
-        )
-    )
+    item_terms = set(
+        re.findall(r"\b[a-z0-9]+\b", item_text)
+    ) - ignored_words
 
-    meaningful_terms = terms - ignored_words
+    question_terms = set(
+        re.findall(r"\b[a-z0-9]+\b", question_text)
+    ) - ignored_words
 
-    return any(
-        re.search(rf"\b{re.escape(term)}\b", question_text)
-        for term in meaningful_terms
+    if item_terms.intersection(question_terms):
+        return True
+
+    question_dimension = _question_dimension(question)
+
+    return (
+        question_dimension is not None
+        and question_dimension == _classify_item_dimension(item)
     )
 
 
 def _project_type(text: str) -> str | None:
-    """Identify an explicitly mentioned app or website project."""
-
     text = text.casefold()
 
     app_pattern = (
-        r"\bmobile app\b|\bmobile application\b|"
-        r"\bfitness app\b|\bandroid app\b|\bios app\b"
+        r"\bmobile app\b|"
+        r"\bmobile application\b|"
+        r"\bfitness app\b|"
+        r"\bandroid app\b|"
+        r"\bios app\b"
     )
 
     website_pattern = (
-        r"\bwebsite\b|\bweb site\b|\bweb application\b"
+        r"\bwebsite\b|"
+        r"\bweb site\b|"
+        r"\bweb application\b"
     )
 
     has_app = bool(re.search(app_pattern, text))
@@ -73,10 +152,8 @@ def _project_type(text: str) -> str | None:
 
 
 def _asset_types(text: str) -> set[str]:
-    """Identify asset types mentioned in a responsibility statement."""
-
     text = text.casefold()
-    assets = set()
+    assets: set[str] = set()
 
     if re.search(
         r"\b(copy|text|written content|website content)\b",
@@ -97,8 +174,6 @@ def _asset_types(text: str) -> set[str]:
 
 
 def _responsible_party(text: str) -> str | None:
-    """Identify an explicitly assigned responsibility."""
-
     text = text.casefold()
 
     client_patterns = (
@@ -107,6 +182,7 @@ def _responsible_party(text: str) -> str | None:
         r"\bclient will provide\b",
         r"\bclient provides\b",
         r"\bprovided by the client\b",
+        r"\bclient is responsible\b",
     )
 
     team_patterns = (
@@ -115,6 +191,7 @@ def _responsible_party(text: str) -> str | None:
         r"\bteam will\b",
         r"\bteam should\b",
         r"\bprovided by the development team\b",
+        r"\bteam is responsible\b",
     )
 
     is_client = any(
@@ -140,8 +217,6 @@ def _add_note(
     item: ExtractedItem,
     note: str,
 ) -> ExtractedItem:
-    """Mark an item unclear while preserving existing notes."""
-
     existing = item.clarification_note or ""
 
     if note in existing:
@@ -165,8 +240,6 @@ def _flag_project_type_mismatch(
     items: list[ExtractedItem],
     original_text: str,
 ) -> list[ExtractedItem]:
-    """Flag clarification evidence that changes the project type."""
-
     original_type = _project_type(original_text)
 
     if original_type is None:
@@ -176,7 +249,7 @@ def _flag_project_type_mismatch(
         "website" if original_type == "app" else "app"
     )
 
-    updated = []
+    updated: list[ExtractedItem] = []
 
     for item in items:
         if item.source_type != "clarification_answer":
@@ -193,7 +266,7 @@ def _flag_project_type_mismatch(
                     f"Project-type conflict: the original request "
                     f"describes an {original_type}, but this "
                     f"clarification introduces a {opposite_type}. "
-                    f"Confirm the intended deliverable."
+                    "Confirm the intended deliverable."
                 ),
             )
 
@@ -205,8 +278,6 @@ def _flag_project_type_mismatch(
 def _flag_ownership_conflicts(
     items: list[ExtractedItem],
 ) -> list[ExtractedItem]:
-    """Flag assets assigned to both the client and development team."""
-
     assignments: dict[str, dict[str, set[int]]] = {}
 
     for index, item in enumerate(items):
@@ -238,7 +309,7 @@ def _flag_ownership_conflicts(
                     set(),
                 ).add(asset)
 
-    updated = []
+    updated: list[ExtractedItem] = []
 
     for index, item in enumerate(items):
         conflicts = conflicting_indexes.get(index)
@@ -261,10 +332,117 @@ def _flag_ownership_conflicts(
     return updated
 
 
+def _verify_answer_items(
+    answer_text: str,
+    question: str,
+    answer_index: int,
+) -> list[ExtractedItem]:
+    extracted_items = extract_requirements(answer_text)
+
+    verified_items = verify_extracted_items(
+        extracted_items,
+        answer_text,
+    )
+
+    verified_items = enforce_vague_term_rules(
+        verified_items
+    )
+
+    answer_items: list[ExtractedItem] = []
+
+    for item_index, item in enumerate(
+        verified_items,
+        start=1,
+    ):
+        answer_item = item.model_copy(
+            update={
+                "id": f"clarification-{answer_index}-{item_index}",
+                "source_type": "clarification_answer",
+                "source_question": question,
+            }
+        )
+
+        answer_items.append(answer_item)
+
+    return answer_items
+
+
+def _resolve_original_requirements(
+    original_items: list[ExtractedItem],
+    answers: list,
+    answers_by_index: dict[int, list[ExtractedItem]],
+) -> list[ExtractedItem]:
+    reconciled: list[ExtractedItem] = []
+
+    for original_item in original_items:
+        if original_item.status != "Unclear":
+            reconciled.append(original_item)
+            continue
+
+        resolved_item = original_item
+
+        for answer_index, answer in enumerate(
+            answers,
+            start=1,
+        ):
+            if not _question_addresses_item(
+                answer.question,
+                original_item,
+            ):
+                continue
+
+            candidates = answers_by_index.get(
+                answer_index,
+                [],
+            )
+
+            for candidate in candidates:
+                if candidate.status != "Confirmed":
+                    continue
+
+                if (
+                    _classify_item_dimension(candidate)
+                    != _classify_item_dimension(original_item)
+                ):
+                    continue
+
+                checked_candidate = enforce_vague_term_rules(
+                    [candidate]
+                )[0]
+
+                if checked_candidate.status != "Confirmed":
+                    continue
+
+                resolved_item = original_item.model_copy(
+                    update={
+                        "status": "Confirmed",
+                        "resolved_by": candidate.id,
+                        "clarification_note": (
+                            "Resolved by client clarification: "
+                            f"{candidate.summary}"
+                        ),
+                    }
+                )
+                break
+
+            if resolved_item.resolved_by:
+                break
+
+        reconciled.append(resolved_item)
+
+    return reconciled
+
+
 def reconcile_client_answers(
     payload: ReconcileRequest,
 ) -> ReconcileResponse:
-    """Extract, verify, check contradictions and reconcile answers."""
+    """
+    Extract, verify, reconcile and preserve clarification evidence.
+
+    Original source quotations remain unchanged. Clarification answers
+    are independently verified and linked to the original requirement
+    they resolve.
+    """
 
     original_text = payload.original_text
 
@@ -280,7 +458,7 @@ def reconcile_client_answers(
         verified_original_items
     )
 
-    # 2. Extract and independently verify each clarification answer.
+    # 2. Extract and verify each answer independently.
     clarification_items: list[ExtractedItem] = []
     answers_by_index: dict[int, list[ExtractedItem]] = {}
 
@@ -288,35 +466,16 @@ def reconcile_client_answers(
         payload.answers,
         start=1,
     ):
-        extracted_items = extract_requirements(answer.answer)
-
-        verified_items = verify_extracted_items(
-            extracted_items,
-            answer.answer,
+        current_items = _verify_answer_items(
+            answer_text=answer.answer,
+            question=answer.question,
+            answer_index=answer_index,
         )
 
-        current_answer_items = []
+        answers_by_index[answer_index] = current_items
+        clarification_items.extend(current_items)
 
-        for item_index, item in enumerate(
-            verified_items,
-            start=1,
-        ):
-            clarification_item = item.model_copy(
-                update={
-                    "id": (
-                        f"clarification-{answer_index}-{item_index}"
-                    ),
-                    "source_type": "clarification_answer",
-                    "source_question": answer.question,
-                }
-            )
-
-            current_answer_items.append(clarification_item)
-            clarification_items.append(clarification_item)
-
-        answers_by_index[answer_index] = current_answer_items
-
-    # 3. Detect project-type and ownership contradictions.
+    # 3. Detect contradictions across original and answer evidence.
     all_items = (
         verified_original_items + clarification_items
     )
@@ -340,7 +499,7 @@ def reconcile_client_answers(
         if item.source_type == "clarification_answer"
     ]
 
-    # Rebuild answer groups using the updated clarification items.
+    # Rebuild answer groups after conflict checks.
     answers_by_index = {
         answer_index: [
             item
@@ -355,86 +514,42 @@ def reconcile_client_answers(
         )
     }
 
-    # 4. Resolve original unclear requirements only when the
-    # clarification is confirmed and has no detected conflict.
-    reconciled_original_items = []
+    # 4. Resolve only when the answer is verified, confirmed,
+    # relevant to the question and belongs to the same dimension.
+    reconciled_original_items = _resolve_original_requirements(
+        original_items=verified_original_items,
+        answers=payload.answers,
+        answers_by_index=answers_by_index,
+    )
 
-    for original_item in verified_original_items:
-        resolved_item = original_item
-
-        if original_item.status == "Unclear":
-            for answer_index, answer in enumerate(
-                payload.answers,
-                start=1,
-            ):
-                if not _question_addresses_item(
-                    answer.question,
-                    original_item,
-                ):
-                    continue
-
-                candidates = answers_by_index.get(
-                    answer_index,
-                    [],
-                )
-
-                for candidate in candidates:
-                    if candidate.status != "Confirmed":
-                        continue
-
-                    if (
-                        _classify_item_dimension(candidate)
-                        != _classify_item_dimension(original_item)
-                    ):
-                        continue
-
-                    checked_candidate = enforce_vague_term_rules(
-                        [candidate]
-                    )[0]
-
-                    if checked_candidate.status != "Confirmed":
-                        continue
-
-                    resolved_item = original_item.model_copy(
-                        update={
-                            "status": "Confirmed",
-                            "resolved_by": candidate.id,
-                            "clarification_note": (
-                                "Resolved by client clarification: "
-                                f"{candidate.summary}"
-                            ),
-                        }
-                    )
-                    break
-
-                if resolved_item.resolved_by:
-                    break
-
-        reconciled_original_items.append(resolved_item)
-
-    # 5. Preserve original and clarification evidence.
+    # 5. Keep both source records for auditability.
+    # The original record retains its exact original quotation.
+    # The clarification record retains its answer quotation and question.
     combined_items = (
         reconciled_original_items + clarification_items
     )
 
-    # 6. Build the revised report.
+   
     revised_analysis = build_brief_response(
         original_text=original_text,
         verified_items=combined_items,
         used_fallback=False,
     )
 
+    resolved_count = sum(
+        1
+        for item in reconciled_original_items
+        if item.resolved_by
+    )
+
     logger.info(
-        "reconciliation_completed answers=%d original_items=%d "
-        "clarification_items=%d resolved_items=%d",
+        "reconciliation_completed answers=%d "
+        "original_items=%d clarification_items=%d "
+        "resolved_items=%d",
         len(payload.answers),
         len(reconciled_original_items),
         len(clarification_items),
-        sum(
-            1
-            for item in reconciled_original_items
-            if item.resolved_by
-        ),
+        resolved_count,
     )
 
     return ReconcileResponse(

@@ -60,7 +60,9 @@ def analyze_request(
             detail="Request text cannot be empty.",
         )
 
-    # Return the pre-verified response for an exact built-in sample.
+    # Built-in samples use trusted, pre-verified extraction results.
+    # Rebuild the response so the latest brief builder and question
+    # generation logic are always applied.
     if payload.sample_id:
         sample = SAMPLES.get(payload.sample_id)
 
@@ -78,19 +80,45 @@ def analyze_request(
                 detail="Sample text does not match the selected sample.",
             )
 
+        try:
+            response = build_brief_response(
+                original_text=sample.original_text,
+                verified_items=sample.extracted_items,
+                used_fallback=False,
+            )
+
+        except Exception as exc:
+            elapsed_ms = round(
+                (time.perf_counter() - start_time) * 1000,
+                2,
+            )
+
+            logger.error(
+                "sample_analysis_failed sample_id=%s error_type=%s elapsed_ms=%s",
+                payload.sample_id,
+                type(exc).__name__,
+                elapsed_ms,
+            )
+
+            raise HTTPException(
+                status_code=500,
+                detail="The built-in sample could not be processed.",
+            ) from None
+
         elapsed_ms = round(
             (time.perf_counter() - start_time) * 1000,
             2,
         )
 
         logger.info(
-            "analyze_sample sample_id=%s chars=%d elapsed_ms=%s",
+            "analyze_sample sample_id=%s chars=%d items=%d elapsed_ms=%s",
             payload.sample_id,
             len(text),
+            len(response.extracted_items),
             elapsed_ms,
         )
 
-        return sample
+        return response
 
     # Run the actual AI extraction and Python verification pipeline.
     try:
@@ -193,3 +221,4 @@ def reconcile_request(
     )
 
     return response
+
