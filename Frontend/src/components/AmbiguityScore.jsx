@@ -1,6 +1,9 @@
 
 export default function AmbiguityScore({ score }) {
-  const value = Math.max(0, Math.min(100, Number(score) || 0));
+  const numericScore = Number(score);
+  const value = Number.isFinite(numericScore)
+    ? Math.max(0, Math.min(100, numericScore))
+    : 0;
 
   const label =
     value <= 30
@@ -15,13 +18,6 @@ export default function AmbiguityScore({ score }) {
       : value <= 60
         ? "score-mid"
         : "score-high";
-
-  const description =
-    value <= 30
-      ? "Most important project details are sufficiently clear."
-      : value <= 60
-        ? "Some important details need clarification before work begins."
-        : "Several important details remain unclear and need client confirmation.";
 
   return (
     <div className="score-card">
@@ -41,22 +37,18 @@ export default function AmbiguityScore({ score }) {
         <div
           className="score-meter"
           role="meter"
-          aria-valuenow={value}
-          aria-valuemin="0"
-          aria-valuemax="100"
           aria-label="Ambiguity score"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={value}
         >
           <span style={{ width: `${value}%` }} />
         </div>
       </div>
 
       <p className="muted score-note">
-        {description}
-      </p>
-
-      <p className="muted score-note">
-        A higher score indicates more unresolved details in the
-        client's request.
+        A higher score indicates more uncertainty that needs
+        clarification before work begins.
       </p>
     </div>
   );
