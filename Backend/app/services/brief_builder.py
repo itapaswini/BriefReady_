@@ -7,6 +7,7 @@ from app.schemas.brief import (
     ClientQuestion,
     CoreDimension,
     Dimension,
+    DimensionEvaluation,
     ExtractedItem,
     MissingDimension,
 )
@@ -830,6 +831,7 @@ def build_brief_response(
             unclear_by_dim[dimension].append(item)
 
     missing_dimensions: list[MissingDimension] = []
+    dimension_evaluations: list[DimensionEvaluation] = []
     draft_brief: dict[str, str] = {}
 
     for dimension, (missing_reason, _) in DIMENSION_DEFAULTS.items():
@@ -846,9 +848,28 @@ def build_brief_response(
             and not _has_blocking_conflict(dimension, active_items)
         )
 
+        mentioned_items = confirmed_items + unclear_items
+        mentioned = bool(mentioned_items)
+
+        evidence = list(dict.fromkeys(
+            item.source_quote.strip()
+            for item in mentioned_items
+            if item.source_quote.strip()
+        ))
+
         if satisfied:
+            evaluation_reason = (
+                "Explicit, confirmed evidence sufficiently specifies this dimension."
+            )
             draft_brief[dimension] = confirmed_text
-        else:
+
+        elif mentioned:
+            evaluation_reason = (
+                "This dimension is mentioned, but the available evidence "
+                "does not establish that it is sufficiently specified. "
+                + missing_reason
+            )
+
             missing_dimensions.append(
                 MissingDimension(
                     dimension=cast(CoreDimension, dimension),
@@ -856,15 +877,34 @@ def build_brief_response(
                 )
             )
 
-            mentioned = _unique_summaries(
-                confirmed_items + unclear_items
-            )
+            mentioned_summaries = _unique_summaries(mentioned_items)
 
             draft_brief[dimension] = (
-                "To be confirmed. Mentioned: " + "; ".join(mentioned[:3])
-                if mentioned
-                else "To be confirmed"
+                "To be confirmed. Mentioned: "
+                + "; ".join(mentioned_summaries[:3])
             )
+
+        else:
+            evaluation_reason = missing_reason
+
+            missing_dimensions.append(
+                MissingDimension(
+                    dimension=cast(CoreDimension, dimension),
+                    reason=missing_reason,
+                )
+            )
+
+            draft_brief[dimension] = "To be confirmed"
+
+        dimension_evaluations.append(
+            DimensionEvaluation(
+                dimension=cast(CoreDimension, dimension),
+                mentioned=mentioned,
+                sufficiently_specified=satisfied,
+                reason=evaluation_reason,
+                evidence=evidence,
+            )
+        )
 
     if design_items:
         design_confirmed = [
@@ -1010,6 +1050,7 @@ def build_brief_response(
         original_text=original_text,
         extracted_items=items,
         missing_dimensions=missing_dimensions,
+        dimension_evaluations=dimension_evaluations,
         draft_brief=draft_brief,
         deliverables_checklist=deliverables_checklist,
         client_questions=questions,
