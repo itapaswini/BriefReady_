@@ -9,6 +9,7 @@ export default function InputPanel({
   onAnalyze,
   loading,
   onSampleSelect,
+  sampleId,
 }) {
   const remaining = MAX_LENGTH - text.length;
 
@@ -98,6 +99,7 @@ export default function InputPanel({
       <SampleSelector
         onSelect={onSampleSelect}
         disabled={loading}
+        selectedId={sampleId}
       />
     </section>
   );
