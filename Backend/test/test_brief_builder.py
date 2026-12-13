@@ -1,4 +1,3 @@
-
 from typing import Literal, Optional
 
 from app.schemas.brief import ExtractedItem
@@ -229,7 +228,7 @@ def test_brand_guidelines_are_not_content_ownership():
         category="responsibility",
     )
 
-    assert _classify_item_dimension(item) == "core_features"
+    assert _classify_item_dimension(item) == "design_constraints"
     assert not _dimension_is_satisfied("content_ownership", [item])
 
 
@@ -240,7 +239,48 @@ def test_client_image_provision_is_content_ownership():
     )
 
     assert _classify_item_dimension(item) == "content_ownership"
+    # Images are assigned, but written copy still has no owner.
+    assert not _dimension_is_satisfied("content_ownership", [item])
+
+
+def test_copy_and_images_together_satisfy_content_ownership():
+    item = make_item(
+        "The client will provide the copy and images.",
+        category="responsibility",
+    )
+
     assert _dimension_is_satisfied("content_ownership", [item])
+
+
+def test_unclear_deadlines_produce_one_question_and_one_penalty():
+    first = make_item(
+        "Delivered quickly",
+        category="deadline",
+        status="Unclear",
+    )
+    second = make_item(
+        "Launch date is not yet decided",
+        category="deadline",
+        status="Unclear",
+    )
+    second.id = "test-2"
+
+    response = build_brief_response(
+        original_text="Deliver quickly.",
+        verified_items=[first, second],
+    )
+
+    deadline_questions = [
+        question for question in response.client_questions
+        if question.target_dimension == "deadline"
+    ]
+    deadline_penalties = [
+        entry for entry in response.score_ledger
+        if entry.dimension == "deadline"
+    ]
+
+    assert len(deadline_questions) == 1
+    assert len(deadline_penalties) == 1
 
 
 def test_extra_confirmed_requirement_does_not_dilute_uncertainty():
