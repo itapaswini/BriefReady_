@@ -47,103 +47,46 @@ def analyze_request(
     payload: AnalyzeRequest,
     request: Request,
 ) -> BriefAnalysisResponse:
-
     client_ip = request.client.host if request.client else "unknown"
     _check_rate_limit(client_ip)
 
     start_time = time.perf_counter()
-    text = payload.text.strip()
 
-    if not text:
-        raise HTTPException(
-            status_code=400,
-            detail="Request text cannot be empty.",
-        )
-
-    # Built-in samples use trusted, pre-verified extraction results.
-    # Rebuild the response so the latest brief builder and question
-    # generation logic are always applied.
-    if payload.sample_id:
-        sample = SAMPLES.get(payload.sample_id)
-
-        if sample is None:
-            raise HTTPException(
-                status_code=400,
-                detail="Invalid sample ID.",
-            )
-
-        sample = sample.model_copy(deep=True)
-
-        if text != sample.original_text.strip():
-            raise HTTPException(
-                status_code=400,
-                detail="Sample text does not match the selected sample.",
-            )
-
-        try:
-            response = build_brief_response(
-                original_text=sample.original_text,
-                verified_items=sample.extracted_items,
-                used_fallback=False,
-            )
-
-        except Exception as exc:
-            elapsed_ms = round(
-                (time.perf_counter() - start_time) * 1000,
-                2,
-            )
-
-            logger.error(
-                "sample_analysis_failed sample_id=%s error_type=%s elapsed_ms=%s",
-                payload.sample_id,
-                type(exc).__name__,
-                elapsed_ms,
-            )
-
-            raise HTTPException(
-                status_code=500,
-                detail="The built-in sample could not be processed.",
-            ) from None
-
-        elapsed_ms = round(
-            (time.perf_counter() - start_time) * 1000,
-            2,
-        )
-
-        logger.info(
-            "analyze_sample sample_id=%s chars=%d items=%d elapsed_ms=%s",
-            payload.sample_id,
-            len(text),
-            len(response.extracted_items),
-            elapsed_ms,
-        )
-
-        return response
-
-    # Run the actual AI extraction and Python verification pipeline.
     try:
-        extracted_items = extract_requirements(text)
+        if payload.sample_id:
+            sample = SAMPLES[payload.sample_id]
+
+            if isinstance(sample, BriefAnalysisResponse):
+                return sample
+
+            original_text: str = sample
+        else:
+            original_text = payload.text
+
+        extracted_items = extract_requirements(original_text)
 
         verified_items = verify_extracted_items(
             extracted_items,
-            text,
+            original_text,
         )
 
         response = build_brief_response(
-            original_text=text,
+            original_text=original_text,
             verified_items=verified_items,
             used_fallback=False,
         )
 
-    except Exception as exc:
+    except HTTPException:
+        raise
+
+    except Exception:
         elapsed_ms = round(
             (time.perf_counter() - start_time) * 1000,
             2,
         )
 
-        logger.error(
-            "analyze_failed error_type=%s elapsed_ms=%s",
-            type(exc).__name__,
+        logger.exception(
+            "analysis_failed elapsed_ms=%s",
             elapsed_ms,
         )
 
@@ -161,13 +104,9 @@ def analyze_request(
     )
 
     logger.info(
-        "analyze_completed status=200 chars=%d "
-        "items=%d missing_dimensions=%d elapsed_ms=%s fallback=%s",
-        len(text),
+        "analysis_completed status=200 items=%d elapsed_ms=%s",
         len(response.extracted_items),
-        len(response.missing_dimensions),
         elapsed_ms,
-        response.used_fallback,
     )
 
     return response
@@ -178,7 +117,6 @@ def reconcile_request(
     payload: ReconcileRequest,
     request: Request,
 ) -> ReconcileResponse:
-
     client_ip = request.client.host if request.client else "unknown"
     _check_rate_limit(client_ip)
 
@@ -187,15 +125,17 @@ def reconcile_request(
     try:
         response = reconcile_client_answers(payload)
 
-    except Exception as exc:
+    except HTTPException:
+        raise
+
+    except Exception:
         elapsed_ms = round(
             (time.perf_counter() - start_time) * 1000,
             2,
         )
 
-        logger.error(
-            "reconciliation_failed error_type=%s elapsed_ms=%s",
-            type(exc).__name__,
+        logger.exception(
+            "reconciliation_failed elapsed_ms=%s",
             elapsed_ms,
         )
 
@@ -221,4 +161,3 @@ def reconcile_request(
     )
 
     return response
-
