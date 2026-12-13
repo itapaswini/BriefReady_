@@ -2,14 +2,18 @@
 
 ### Clarity Before Commitment.
 
-**Live Application:** [https://briefready-2-kpqq.onrender.com](https://briefready-2-kpqq.onrender.com)
-**Backend Health:** [https://briefready-1-n0i9.onrender.com/health](https://briefready-1-n0i9.onrender.com/health)
-
 BriefReady is an AI-powered client brief analysis tool that transforms unstructured project requests into structured, evidence-backed requirements.
 
 It identifies ambiguity, highlights missing project information, generates targeted clarification questions, and produces a revised project brief after client answers are submitted.
 
 **Core principle: AI proposes. Python verifies.**
+
+---
+
+## Live Demo
+
+- **Application:** [BriefReady](https://briefready-2-kpqq.onrender.com)
+- **Backend Health:** [API Health Check](https://briefready-1-n0i9.onrender.com/health)
 
 ---
 
@@ -58,21 +62,18 @@ A higher ambiguity score indicates that more information needs clarification bef
 ## Tech Stack
 
 ### Frontend
-
 - React
 - Vite
 - Tailwind CSS
 - JavaScript
 
 ### Backend
-
 - Python
 - FastAPI
 - Pydantic
 - Pytest
 
 ### AI
-
 - Gemma model
 - Adaption API
 
@@ -82,8 +83,10 @@ A higher ambiguity score indicates that more information needs clarification bef
 BriefReady/
 ├── Backend/
 │   ├── app/
+│   │   ├── routes/
 │   │   ├── schemas/
 │   │   ├── services/
+│   │   ├── samples.py
 │   │   └── main.py
 │   ├── tests/
 │   ├── .env.example
@@ -113,14 +116,14 @@ BriefReady/
 - Node.js and npm
 - An API key for the configured AI provider
 
-### 1. Clone the repository
+### 1. Clone the Repository
 
 ```bash
 git clone <YOUR_GITHUB_REPOSITORY_URL>
 cd BriefReady
 ```
 
-### 2. Configure the backend
+### 2. Configure the Backend
 
 ```bash
 cd Backend
@@ -144,9 +147,9 @@ Install dependencies:
 pip install -r requirements.txt
 ```
 
-Create your `.env` file using `.env.example` as a reference and add your AI provider API key.
+Create your `.env` file using `.env.example` as a reference and add your Adaption API key.
 
-### 3. Start the backend
+### 3. Start the Backend
 
 From the `Backend` directory:
 
@@ -162,7 +165,7 @@ API documentation:
 
 `http://127.0.0.1:8000/docs`
 
-### 4. Configure the frontend
+### 4. Configure the Frontend
 
 Open another terminal:
 
@@ -171,9 +174,9 @@ cd Frontend
 npm install
 ```
 
-Create the frontend `.env` file using `.env.example` as a reference. Configure the backend API URL according to the variable used in `Frontend/src/api.js`.
+Create the frontend `.env` file using `.env.example` as a reference. Configure the backend API URL according to the environment variable used in `Frontend/src/api.js`.
 
-### 5. Start the frontend
+### 5. Start the Frontend
 
 ```bash
 npm run dev
@@ -189,9 +192,7 @@ From the `Backend` directory:
 python -m pytest tests -v
 ```
 
-Latest backend regression test result:
-
-**60 passed, 0 failed.**
+**Latest backend regression test result: 60 passed, 0 failed.**
 
 ## Production Build
 
@@ -214,13 +215,9 @@ The production build is generated in the `dist/` directory.
 
 BriefReady includes the core analysis, verification, clarification, and reconciliation workflow.
 
-The backend regression suite reports 60 passed, 0 failed. The frontend production build has also been successfully executed during development.
-
-## License
+The backend regression suite reports 60 passing tests, and the frontend production build has been successfully executed during development.
 
 ---
 
 **Developed by Team Quantum Orbit**  
-**CodeAstra India 2026 · Round 3 Finalist Project**
-
-*Clarity Before Commitment.*
+*CodeAstra India 2026 · Round 3 Finalist Project*
