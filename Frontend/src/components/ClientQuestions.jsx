@@ -26,7 +26,6 @@ function getSuggestions(item) {
     ];
   }
 
-  // Handle image ownership before general content ownership.
   if (/image|photo|photograph|visual asset/.test(question)) {
     return [
       {
@@ -44,7 +43,6 @@ function getSuggestions(item) {
     ];
   }
 
-  // Handle written content separately from images.
   if (/copy|website text|written content|written material/.test(question)) {
     return [
       {
@@ -224,6 +222,16 @@ function getSuggestions(item) {
   ];
 }
 
+function isUnresolvedSuggestion(suggestion) {
+  return /not decided|pending|not finalised|not finalized|not decided yet/i.test(
+    `${suggestion.label} ${suggestion.value}`
+  );
+}
+
+function formatTopic(value = "") {
+  return value.replaceAll("_", " ");
+}
+
 export default function ClientQuestions({
   questions = [],
   onSubmitAnswers,
@@ -288,6 +296,7 @@ export default function ClientQuestions({
       ...previous,
       [index]: value,
     }));
+
     setError("");
   }
 
@@ -296,10 +305,21 @@ export default function ClientQuestions({
     const demoSelected = {};
 
     questions.forEach((item, index) => {
-      const firstSuggestion = getSuggestions(item)[0];
+      const suggestions = getSuggestions(item);
+      let chosen = suggestions[0];
 
-      demoAnswers[index] = firstSuggestion.value;
-      demoSelected[index] = firstSuggestion.label;
+      if (index === questions.length - 1) {
+        const unresolvedSuggestion = suggestions.find(
+          isUnresolvedSuggestion
+        );
+
+        if (unresolvedSuggestion) {
+          chosen = unresolvedSuggestion;
+        }
+      }
+
+      demoAnswers[index] = chosen.value;
+      demoSelected[index] = chosen.label;
     });
 
     setAnswers(demoAnswers);
@@ -310,6 +330,8 @@ export default function ClientQuestions({
 
   async function handleSubmit(event) {
     event.preventDefault();
+
+    if (loading) return;
 
     const submittedAnswers = questions
       .map((item, index) => ({
@@ -324,7 +346,12 @@ export default function ClientQuestions({
     }
 
     setError("");
-    await onSubmitAnswers(submittedAnswers);
+
+    try {
+      await onSubmitAnswers(submittedAnswers);
+    } catch {
+      setError("Unable to revise the brief. Please try again.");
+    }
   }
 
   if (!questions.length) {
@@ -356,7 +383,9 @@ export default function ClientQuestions({
         <div>
           <strong>Short on time?</strong>
           <p className="muted">
-            Fill the questions instantly with sample answers.
+            Fill the questions with sample client answers. One
+            unresolved decision may remain to demonstrate the
+            reconciliation process.
           </p>
         </div>
 
@@ -366,7 +395,7 @@ export default function ClientQuestions({
           onClick={handleCompleteDemo}
           disabled={loading}
         >
-          Try complete demo
+          Fill sample answers
         </button>
       </div>
 
@@ -374,6 +403,7 @@ export default function ClientQuestions({
         <div className="questions-list">
           {questions.map((item, index) => {
             const suggestions = getSuggestions(item);
+            const priority = item.priority ?? index + 1;
 
             return (
               <article
@@ -381,12 +411,12 @@ export default function ClientQuestions({
                 key={`${item.priority}-${index}`}
               >
                 <div className="priority-number">
-                  {String(item.priority).padStart(2, "0")}
+                  {String(priority).padStart(2, "0")}
                 </div>
 
                 <div className="question-content">
                   <span className="question-topic">
-                    {item.related_to?.replaceAll("_", " ")}
+                    {formatTopic(item.related_to)}
                   </span>
 
                   <p>{item.question}</p>
@@ -411,6 +441,7 @@ export default function ClientQuestions({
                         disabled={loading}
                       >
                         {suggestion.label}
+
                         {selected[index] === suggestion.label && (
                           <span className="suggestion-check">✓</span>
                         )}
@@ -426,6 +457,7 @@ export default function ClientQuestions({
                       disabled={loading}
                     >
                       + Other
+
                       {selected[index] === "other" && (
                         <span className="suggestion-check">✓</span>
                       )}
@@ -471,9 +503,9 @@ export default function ClientQuestions({
                 </div>
 
                 <span
-                  className={`priority-label priority-${item.priority}`}
+                  className={`priority-label priority-${priority}`}
                 >
-                  P{item.priority}
+                  P{priority}
                 </span>
               </article>
             );
