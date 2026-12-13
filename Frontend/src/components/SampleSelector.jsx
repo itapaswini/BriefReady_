@@ -10,13 +10,13 @@ export const SAMPLES = [
     id: "ecommerce",
     label: "E-commerce store",
     description: "An online shopping experience",
-    text: "We want an e-commerce store with product listings, a shopping cart, secure payments, and customer accounts. The interface should be attractive and easy to use. We have not finalised the product count, payment provider, or delivery requirements. We would like it delivered quickly.",
+    text: "We want an e-commerce store with payments, customer accounts, and an attractive interface delivered quickly.",
   },
   {
     id: "fitness_app",
     label: "Fitness mobile app",
     description: "A fitness tracking product",
-    text: "We need a simple mobile fitness app where users can track workouts and monitor their progress. It should send push and email notifications. We have not decided which platforms to support, what metrics to track, or how users should receive their progress reports.",
+    text: "Looking to build a simple mobile fitness app with progress tracking and push/email notifications.",
   },
 ];
 
@@ -39,14 +39,12 @@ export default function SampleSelector({
           return (
             <button
               type="button"
-              className={`sample-card ${
-                isSelected ? "is-selected" : ""
-              }`}
+              className={`sample-card ${isSelected ? "is-selected" : ""}`}
               key={sample.id}
               disabled={disabled}
-              aria-label={`Use sample brief: ${sample.label}. ${sample.description}`}
-              aria-pressed={isSelected}
               onClick={() => onSelect(sample)}
+              aria-label={`Use ${sample.label} sample`}
+              aria-pressed={isSelected}
             >
               <span className="sample-card-title">
                 {sample.label}
