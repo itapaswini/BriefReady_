@@ -1,5 +1,9 @@
 # BriefReady
+
 ### Clarity Before Commitment.
+
+**Live Application:** [https://briefready-2-kpqq.onrender.com](https://briefready-2-kpqq.onrender.com)
+**Backend Health:** [https://briefready-1-n0i9.onrender.com/health](https://briefready-1-n0i9.onrender.com/health)
 
 BriefReady is an AI-powered client brief analysis tool that transforms unstructured project requests into structured, evidence-backed requirements.
 
@@ -54,18 +58,21 @@ A higher ambiguity score indicates that more information needs clarification bef
 ## Tech Stack
 
 ### Frontend
+
 - React
 - Vite
 - Tailwind CSS
 - JavaScript
 
 ### Backend
+
 - Python
 - FastAPI
 - Pydantic
 - Pytest
 
 ### AI
+
 - Gemma model
 - Adaption API
 
@@ -78,7 +85,7 @@ BriefReady/
 │   │   ├── schemas/
 │   │   ├── services/
 │   │   └── main.py
-│   ├── test/
+│   ├── tests/
 │   ├── .env.example
 │   └── requirements.txt
 │
@@ -86,7 +93,7 @@ BriefReady/
 │   ├── public/
 │   ├── src/
 │   │   ├── components/
-│   │   ├── services/
+│   │   ├── api.js
 │   │   ├── App.jsx
 │   │   ├── main.jsx
 │   │   └── index.css
@@ -164,7 +171,7 @@ cd Frontend
 npm install
 ```
 
-Create the frontend `.env` file using `.env.example` as a reference. Configure the backend API URL according to the variable used in `Frontend/src/services/api.js`.
+Create the frontend `.env` file using `.env.example` as a reference. Configure the backend API URL according to the variable used in `Frontend/src/api.js`.
 
 ### 5. Start the frontend
 
@@ -179,8 +186,12 @@ Open the local URL displayed by Vite.
 From the `Backend` directory:
 
 ```bash
-python -m pytest test -v
+python -m pytest tests -v
 ```
+
+Latest backend regression test result:
+
+**60 passed, 0 failed.**
 
 ## Production Build
 
@@ -203,8 +214,13 @@ The production build is generated in the `dist/` directory.
 
 BriefReady includes the core analysis, verification, clarification, and reconciliation workflow.
 
-The backend test suite and frontend production build have been successfully executed during development.
+The backend regression suite reports 60 passed, 0 failed. The frontend production build has also been successfully executed during development.
 
 ## License
 
-Add your chosen license before distributing or accepting external contributions.
+---
+
+**Developed by Team Quantum Orbit**  
+**CodeAstra India 2026 · Round 3 Finalist Project**
+
+*Clarity Before Commitment.*
