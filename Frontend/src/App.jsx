@@ -88,10 +88,7 @@ export default function App() {
     setReconciliationError("");
 
     try {
-      const data = await reconcileBrief(
-        result.original_text,
-        answers
-      );
+      const data = await reconcileBrief(result.original_text, answers);
 
       setReconciliationResult(data);
       setReconciliationVersion((previous) => previous + 1);
@@ -154,17 +151,16 @@ export default function App() {
               onAnalyze={handleAnalyze}
               loading={loading || reconciling}
               onSampleSelect={handleSampleSelect}
+              sampleId={sampleId}
             />
 
             {error && (
               <div className="error-banner" role="alert">
                 <span className="error-icon">!</span>
-
                 <div>
                   <strong>We couldn't analyse that request.</strong>
                   <p>{error}</p>
                 </div>
-
                 <button
                   type="button"
                   onClick={() => setError("")}
@@ -178,7 +174,6 @@ export default function App() {
             {loading && (
               <div className="loading-panel" role="status">
                 <span className="loading-orbit" />
-
                 <div>
                   <strong>Making sense of the brief…</strong>
                   <p>
@@ -192,12 +187,10 @@ export default function App() {
             {reconciliationError && (
               <div className="error-banner" role="alert">
                 <span className="error-icon">!</span>
-
                 <div>
                   <strong>We couldn't revise the brief.</strong>
                   <p>{reconciliationError}</p>
                 </div>
-
                 <button
                   type="button"
                   onClick={() => setReconciliationError("")}
@@ -211,7 +204,6 @@ export default function App() {
             {reconciling && (
               <div className="loading-panel" role="status">
                 <span className="loading-orbit" />
-
                 <div>
                   <strong>Revising your project brief…</strong>
                   <p>
@@ -226,13 +218,18 @@ export default function App() {
               <div className="success-banner" role="status">
                 <strong>Brief successfully revised.</strong>
                 <p>
-                  Client answers have been processed and the revised
-                  analysis is ready.
+                  {reconciliationResult.answered_questions} client
+                  answer(s) processed. Verified requirements and
+                  unresolved items are shown below.
                 </p>
               </div>
             )}
 
-            <AnalysisResults result={displayedResult} />
+            <AnalysisResults
+              result={displayedResult}
+              initialScore={result?.ambiguity_score}
+              isRevised={Boolean(reconciliationResult)}
+            />
 
             {displayedResult && (
               <BriefOutput result={displayedResult} />
@@ -250,7 +247,6 @@ export default function App() {
 
           <aside className="side-note">
             <div className="side-note-mark">“</div>
-
             <span className="eyebrow">WHY BRIEFREADY?</span>
 
             <h3>
