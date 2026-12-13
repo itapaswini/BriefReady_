@@ -80,8 +80,9 @@ export default function App() {
 
   async function handleReconcile(answers) {
     if (!result) {
-      setReconciliationError("The original analysis is unavailable.");
-      return;
+      const message = "The original analysis is unavailable.";
+      setReconciliationError(message);
+      throw new Error(message);
     }
 
     setReconciling(true);
@@ -99,10 +100,18 @@ export default function App() {
           block: "start",
         });
       }, 100);
+
+      return data;
     } catch (err) {
-      setReconciliationError(
-        err.message || "Could not revise the brief. Please try again."
-      );
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Unknown reconciliation error.";
+
+      setReconciliationError(message);
+
+      // Pass the real error back to ClientQuestions.
+      throw err;
     } finally {
       setReconciling(false);
     }
