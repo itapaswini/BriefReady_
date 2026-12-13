@@ -33,6 +33,8 @@ def _question_dimension(question: str) -> str | None:
             r"\bdeliverables?\b",
             r"\bmodules?\b",
             r"\bsections?\b",
+            r"\bcatalog(?:ue)?\b",
+            r"\bplatform\b",
         ),
         "core_features": (
             r"\bfeatures?\b",
@@ -42,6 +44,9 @@ def _question_dimension(question: str) -> str | None:
             r"\bbooking\b",
             r"\bpayment\b",
             r"\bform\b",
+            r"\bnotifications?\b",
+            r"\btracking\b",
+            r"\baccounts?\b",
         ),
         "content_ownership": (
             r"\bcontent\b",
@@ -85,40 +90,56 @@ def _question_dimension(question: str) -> str | None:
     return None
 
 
+_IGNORED_QUESTION_WORDS = {
+    "the", "and", "for", "with", "from",
+    "that", "this", "what", "when", "which",
+    "you", "your", "can", "does", "should",
+    "have", "need", "will", "would", "could",
+    "how", "many", "much", "about", "please",
+    "tell", "confirm", "provide", "specify",
+    "clarify", "client", "requirement",
+    "details", "detail", "exactly",
+}
+
+
+def _meaningful_terms(value: str) -> set[str]:
+    return (
+        set(re.findall(r"\b[a-z0-9]+\b", _normalise(value)))
+        - _IGNORED_QUESTION_WORDS
+    )
+
+
 def _question_addresses_item(
     question: str,
     item: ExtractedItem,
+    allow_dimension_fallback: bool = False,
 ) -> bool:
-    question_text = _normalise(question)
-    item_text = _normalise(
+    """
+    Determine whether a clarification question addresses an item.
+
+    Direct term overlap is preferred. Dimension-only matching is
+    permitted only when the caller has established that the item is
+    the sole eligible requirement in that dimension.
+    """
+
+    question_terms = _meaningful_terms(question)
+    item_terms = _meaningful_terms(
         f"{item.source_quote} {item.summary}"
     )
 
-    ignored_words = {
-        "the", "and", "for", "with", "from",
-        "that", "this", "what", "when", "which",
-        "you", "your", "can", "does", "should",
-        "have", "need", "will", "would", "could",
-        "how", "many", "much", "about", "please",
-        "tell", "confirm", "provide",
-    }
-
-    item_terms = set(
-        re.findall(r"\b[a-z0-9]+\b", item_text)
-    ) - ignored_words
-
-    question_terms = set(
-        re.findall(r"\b[a-z0-9]+\b", question_text)
-    ) - ignored_words
-
-    if item_terms.intersection(question_terms):
+    if question_terms.intersection(item_terms):
         return True
 
     question_dimension = _question_dimension(question)
 
+    if question_dimension is None:
+        return False
+
+    item_dimension = _classify_item_dimension(item)
+
     return (
-        question_dimension is not None
-        and question_dimension == _classify_item_dimension(item)
+        allow_dimension_fallback
+        and question_dimension == item_dimension
     )
 
 
@@ -359,6 +380,7 @@ def _verify_answer_items(
                 "id": f"clarification-{answer_index}-{item_index}",
                 "source_type": "clarification_answer",
                 "source_question": question,
+                "linked_requirement_id": None,
             }
         )
 
@@ -371,13 +393,48 @@ def _resolve_original_requirements(
     original_items: list[ExtractedItem],
     answers: list,
     answers_by_index: dict[int, list[ExtractedItem]],
-) -> list[ExtractedItem]:
-    reconciled: list[ExtractedItem] = []
+) -> tuple[list[ExtractedItem], list[ExtractedItem]]:
+    """
+    Resolve original requirements using verified clarification evidence.
+
+    Returns both updated original items and updated clarification items.
+    A clarification answer that resolves an original requirement receives
+    linked_requirement_id so it is not counted as a separate active
+    requirement during brief scoring.
+    """
+
+    reconciled_originals: list[ExtractedItem] = []
+    linked_answers: dict[str, ExtractedItem] = {}
+
+    unclear_originals = [
+        item
+        for item in original_items
+        if item.status == "Unclear"
+        and not item.resolved_by
+    ]
+
+    # Count eligible original requirements per dimension.
+    # Dimension-only matching is safe only when exactly one eligible
+    # original requirement exists in that dimension.
+    dimension_counts: dict[str, int] = {}
+
+    for item in unclear_originals:
+        dimension = _classify_item_dimension(item)
+        dimension_counts[dimension] = (
+            dimension_counts.get(dimension, 0) + 1
+        )
 
     for original_item in original_items:
-        if original_item.status != "Unclear":
-            reconciled.append(original_item)
+        if (
+            original_item.status != "Unclear"
+            or original_item.resolved_by
+        ):
+            reconciled_originals.append(original_item)
             continue
+
+        original_dimension = _classify_item_dimension(
+            original_item
+        )
 
         resolved_item = original_item
 
@@ -385,10 +442,52 @@ def _resolve_original_requirements(
             answers,
             start=1,
         ):
-            if not _question_addresses_item(
-                answer.question,
-                original_item,
+            # An ADD operation creates a new requirement. It must not
+            # silently resolve an existing original requirement.
+            if getattr(answer, "operation", None) == "ADD":
+                continue
+
+            requested_requirement_id = getattr(
+                answer,
+                "requirement_id",
+                None,
+            )
+
+            # An explicit requirement ID takes precedence.
+            if (
+                requested_requirement_id
+                and requested_requirement_id != original_item.id
             ):
+                continue
+
+            question_dimension = _question_dimension(
+                answer.question
+            )
+
+            # If the question clearly targets a different dimension,
+            # it cannot resolve this requirement.
+            if (
+                question_dimension is not None
+                and question_dimension != original_dimension
+            ):
+                continue
+
+            allow_dimension_fallback = (
+                dimension_counts.get(original_dimension, 0) == 1
+            )
+
+            if requested_requirement_id:
+                question_matches = (
+                    requested_requirement_id == original_item.id
+                )
+            else:
+                question_matches = _question_addresses_item(
+                    answer.question,
+                    original_item,
+                    allow_dimension_fallback=allow_dimension_fallback,
+                )
+
+            if not question_matches:
                 continue
 
             candidates = answers_by_index.get(
@@ -402,7 +501,7 @@ def _resolve_original_requirements(
 
                 if (
                     _classify_item_dimension(candidate)
-                    != _classify_item_dimension(original_item)
+                    != original_dimension
                 ):
                     continue
 
@@ -413,6 +512,8 @@ def _resolve_original_requirements(
                 if checked_candidate.status != "Confirmed":
                     continue
 
+                # Preserve the original source quotation and record
+                # the answer that resolved this requirement.
                 resolved_item = original_item.model_copy(
                     update={
                         "status": "Confirmed",
@@ -423,14 +524,34 @@ def _resolve_original_requirements(
                         ),
                     }
                 )
+
+                # Link the clarification evidence to the original.
+                # The linked record remains visible for auditability,
+                # but is excluded from independent active scoring.
+                linked_answers[candidate.id] = (
+                    candidate.model_copy(
+                        update={
+                            "linked_requirement_id": original_item.id,
+                        }
+                    )
+                )
+
                 break
 
             if resolved_item.resolved_by:
                 break
 
-        reconciled.append(resolved_item)
+        reconciled_originals.append(resolved_item)
 
-    return reconciled
+    reconciled_answers: list[ExtractedItem] = []
+
+    for answer_items in answers_by_index.values():
+        for item in answer_items:
+            reconciled_answers.append(
+                linked_answers.get(item.id, item)
+            )
+
+    return reconciled_originals, reconciled_answers
 
 
 def reconcile_client_answers(
@@ -441,7 +562,8 @@ def reconcile_client_answers(
 
     Original source quotations remain unchanged. Clarification answers
     are independently verified and linked to the original requirement
-    they resolve.
+    they resolve. Linked answers are retained for auditability without
+    being counted as independent active requirements.
     """
 
     original_text = payload.original_text
@@ -514,22 +636,23 @@ def reconcile_client_answers(
         )
     }
 
-    # 4. Resolve only when the answer is verified, confirmed,
-    # relevant to the question and belongs to the same dimension.
-    reconciled_original_items = _resolve_original_requirements(
+    # 4. Resolve matching original requirements and link their
+    # corresponding clarification-answer records.
+    (
+        reconciled_original_items,
+        clarification_items,
+    ) = _resolve_original_requirements(
         original_items=verified_original_items,
         answers=payload.answers,
         answers_by_index=answers_by_index,
     )
 
-    # 5. Keep both source records for auditability.
-    # The original record retains its exact original quotation.
-    # The clarification record retains its answer quotation and question.
+    # 5. Preserve both records for auditability.
     combined_items = (
         reconciled_original_items + clarification_items
     )
 
-   
+    # 6. Rebuild the revised brief.
     revised_analysis = build_brief_response(
         original_text=original_text,
         verified_items=combined_items,
@@ -542,14 +665,21 @@ def reconcile_client_answers(
         if item.resolved_by
     )
 
+    linked_count = sum(
+        1
+        for item in clarification_items
+        if item.linked_requirement_id
+    )
+
     logger.info(
         "reconciliation_completed answers=%d "
         "original_items=%d clarification_items=%d "
-        "resolved_items=%d",
+        "resolved_items=%d linked_answers=%d",
         len(payload.answers),
         len(reconciled_original_items),
         len(clarification_items),
         resolved_count,
+        linked_count,
     )
 
     return ReconcileResponse(
