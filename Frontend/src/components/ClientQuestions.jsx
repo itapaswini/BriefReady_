@@ -1,13 +1,18 @@
 
 import { useEffect, useState } from "react";
 
+function getQuestionDimension(item) {
+  return item.target_dimension || item.related_to || "";
+}
+
 function getSuggestions(item) {
+  const dimension = getQuestionDimension(item);
   const question =
-    `${item.related_to || ""} ${item.question || ""} ${item.related_item || ""}`
+    `${dimension} ${item.question || ""} ${item.related_item || ""}`
       .toLowerCase();
 
   if (
-    item.related_to === "deadline" ||
+    dimension === "deadline" ||
     /deadline|timeline|launch date|milestone/.test(question)
   ) {
     return [
@@ -60,7 +65,7 @@ function getSuggestions(item) {
     ];
   }
 
-  if (item.related_to === "content_ownership") {
+  if (dimension === "content_ownership") {
     return [
       {
         label: "Client supplies content",
@@ -78,7 +83,7 @@ function getSuggestions(item) {
   }
 
   if (
-    item.related_to === "pages_or_scope" ||
+    dimension === "pages_or_scope" ||
     /scope|screens|platform|mobile app|fitness app/.test(question)
   ) {
     if (/fitness|mobile app|application|ios|android/.test(question)) {
@@ -187,7 +192,7 @@ function getSuggestions(item) {
   }
 
   if (
-    item.related_to === "definition_of_done" ||
+    dimension === "definition_of_done" ||
     /acceptance|sign.off|completion|deployment|testing/.test(question)
   ) {
     return [
@@ -243,7 +248,7 @@ export default function ClientQuestions({
   const [error, setError] = useState("");
 
   const questionSignature = questions
-    .map((item) => `${item.related_to}:${item.question}`)
+    .map((item) => `${getQuestionDimension(item)}:${item.question}`)
     .join("|");
 
   useEffect(() => {
@@ -345,12 +350,20 @@ export default function ClientQuestions({
       return;
     }
 
+    if (typeof onSubmitAnswers !== "function") {
+      setError("The reconciliation handler is unavailable. Please refresh the page.");
+      return;
+    }
+
     setError("");
 
     try {
       await onSubmitAnswers(submittedAnswers);
-    } catch {
-      setError("Unable to revise the brief. Please try again.");
+    } catch (err) {
+      setError(
+        err?.message ||
+          "Reconciliation failed. Please check the backend connection."
+      );
     }
   }
 
@@ -416,7 +429,7 @@ export default function ClientQuestions({
 
                 <div className="question-content">
                   <span className="question-topic">
-                    {formatTopic(item.related_to)}
+                    {formatTopic(getQuestionDimension(item))}
                   </span>
 
                   <p>{item.question}</p>
@@ -531,3 +544,4 @@ export default function ClientQuestions({
     </section>
   );
 }
+
