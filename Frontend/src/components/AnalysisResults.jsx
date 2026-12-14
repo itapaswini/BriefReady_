@@ -3,6 +3,8 @@ import AmbiguityScore from "./AmbiguityScore.jsx";
 import ExtractedRequirements from "./ExtractedRequirements.jsx";
 import MissingDimensions from "./MissingDimensions.jsx";
 
+const TOTAL_DIMENSIONS = 6;
+
 export default function AnalysisResults({
   result,
   initialScore,
@@ -11,6 +13,7 @@ export default function AnalysisResults({
   if (!result) return null;
 
   const items = result.extracted_items || [];
+  const evaluations = result.dimension_evaluations || [];
 
   const confirmed = items.filter(
     (item) => item.status === "Confirmed"
@@ -21,6 +24,10 @@ export default function AnalysisResults({
   ).length;
 
   const missingCount = result.missing_dimensions?.length || 0;
+
+  const coveredCount = evaluations.filter(
+    (item) => item.sufficiently_specified
+  ).length;
 
   const resolvedCount = items.filter(
     (item) => item.resolved_by
@@ -34,6 +41,8 @@ export default function AnalysisResults({
 
   const hasOriginalScore =
     isRevised &&
+    initialScore !== undefined &&
+    initialScore !== null &&
     Number.isFinite(Number(initialScore));
 
   const scoreDifference = hasOriginalScore
@@ -69,7 +78,7 @@ export default function AnalysisResults({
           }`}
         >
           {result.used_fallback
-            ? "Sample analysis"
+            ? "Fallback analysis"
             : isRevised
               ? "Revised analysis"
               : "AI analysis complete"}
@@ -88,18 +97,22 @@ export default function AnalysisResults({
           </div>
 
           <div className="score-comparison-grid">
-            <div>
-              <span className="muted">Initial score</span>
-              <strong>{Number(initialScore)}<small>/100</small></strong>
+            <div className="score-comparison-item">
+              <span>Initial score</span>
+              <strong>
+                {Number(initialScore)}<small>/100</small>
+              </strong>
             </div>
 
-            <div>
-              <span className="muted">Revised score</span>
-              <strong>{currentScore}<small>/100</small></strong>
+            <div className="score-comparison-item">
+              <span>Revised score</span>
+              <strong>
+                {currentScore}<small>/100</small>
+              </strong>
             </div>
 
-            <div>
-              <span className="muted">Score change</span>
+            <div className="score-comparison-item">
+              <span>Score change</span>
               <strong
                 className={
                   scoreDifference < 0
@@ -200,17 +213,17 @@ export default function AnalysisResults({
         <div className="card-heading">
           <div>
             <span className="eyebrow">COMPLETENESS CHECK</span>
-            <h3>Five dimensions of a clear brief</h3>
+            <h3>Six dimensions of a clear brief</h3>
           </div>
 
           <span className="small-count">
-            {Math.max(0, 5 - missingCount)} / 5 covered
+            {coveredCount} / {TOTAL_DIMENSIONS} covered
           </span>
         </div>
 
         <MissingDimensions
           dimensions={result.missing_dimensions || []}
-          evaluations={result.dimension_evaluations || []}
+          evaluations={evaluations}
         />
       </div>
 
@@ -233,16 +246,22 @@ export default function AnalysisResults({
                 className="score-ledger-row"
                 key={`${entry.rule}-${entry.item_id || index}`}
               >
-                <div>
-                  <strong>
-                    {(entry.rule || "Scoring rule").replaceAll("_", " ")}
-                  </strong>
-
-                  <span>{entry.reason}</span>
+                <div className="score-ledger-copy">
+                  <div className="score-ledger-description">
+                    <strong className="score-ledger-rule">
+                      {(entry.rule || "Scoring rule")
+                        .replaceAll("_", " ")
+                        .toUpperCase()}:
+                    </strong>
+                    {" "}
+                    <span>{entry.reason}</span>
+                  </div>
 
                   {entry.dimension && (
-                    <small>
-                      Dimension: {entry.dimension.replaceAll("_", " ")}
+                    <small className="score-ledger-dimension">
+                      <strong>Dimension:</strong>
+                      {" "}
+                      {entry.dimension.replaceAll("_", " ")}
                     </small>
                   )}
                 </div>
