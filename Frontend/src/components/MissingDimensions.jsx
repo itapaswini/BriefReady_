@@ -5,6 +5,7 @@ const LABELS = {
   content_ownership: "Content ownership",
   deadline: "Deadline",
   definition_of_done: "Definition of done",
+  design_constraints: "Design constraints",
 };
 
 export default function MissingDimensions({
@@ -34,13 +35,15 @@ export default function MissingDimensions({
           if (evaluation.sufficiently_specified) {
             status = "Specified";
             description =
-              evaluation.reason || "Sufficiently specified in the request.";
+              evaluation.reason ||
+              "Sufficiently specified in the request.";
             tone = "is-covered";
             marker = "✓";
           } else if (evaluation.mentioned) {
             status = "Needs detail";
             description =
-              evaluation.reason || "Mentioned but not sufficiently specified.";
+              evaluation.reason ||
+              "Mentioned but not sufficiently specified.";
             tone = "is-missing";
             marker = "!";
           } else {
