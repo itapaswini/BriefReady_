@@ -1,3 +1,4 @@
+
 from typing import Literal, Optional
 
 from app.schemas.brief import ExtractedItem
@@ -144,7 +145,7 @@ def test_empty_items_produce_all_missing_dimensions():
         verified_items=[],
     )
 
-    assert len(response.missing_dimensions) == 5
+    assert len(response.missing_dimensions) == 6
     assert response.ambiguity_score == 100
     assert len(response.client_questions) <= 5
 
@@ -166,7 +167,7 @@ def test_builder_preserves_original_request():
     assert response.extracted_items[0].source_quote == "5-page website"
 
 
-def test_builder_returns_all_five_brief_dimensions():
+def test_builder_returns_all_six_brief_dimensions():
     response = build_brief_response(
         original_text="Build a website.",
         verified_items=[],
@@ -178,6 +179,7 @@ def test_builder_returns_all_five_brief_dimensions():
         "content_ownership",
         "deadline",
         "definition_of_done",
+        "design_constraints",
     }
 
     assert set(response.draft_brief.keys()) == expected_dimensions
