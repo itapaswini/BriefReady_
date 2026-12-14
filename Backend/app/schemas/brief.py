@@ -1,7 +1,7 @@
 
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 CoreDimension = Literal[
@@ -23,7 +23,7 @@ Dimension = Literal[
 
 
 class AnalyzeRequest(BaseModel):
-    text: str = Field(..., min_length=1, max_length=8000)
+    text: str = Field(default="", max_length=8000)
     sample_id: Optional[
         Literal["dental_clinic", "ecommerce", "fitness_app"]
     ] = None
@@ -31,9 +31,15 @@ class AnalyzeRequest(BaseModel):
     @field_validator("text")
     @classmethod
     def validate_text(cls, value):
-        if not value.strip():
-            raise ValueError("Request text cannot be empty or whitespace.")
-        return value
+        return value.strip()
+
+    @model_validator(mode="after")
+    def validate_request(self):
+        if not self.sample_id and not self.text:
+            raise ValueError(
+                "Provide request text or select a sample."
+            )
+        return self
 
 
 class ExtractedItem(BaseModel):
@@ -62,7 +68,6 @@ class ExtractedItem(BaseModel):
     linked_requirement_id: Optional[str] = None
     answer_evidence: list[str] = Field(default_factory=list)
 
-    # Deterministic verification metadata.
     vague_terms: list[str] = Field(default_factory=list)
     vagueness_flags: list[
         Literal[
@@ -73,12 +78,12 @@ class ExtractedItem(BaseModel):
 
 
 class MissingDimension(BaseModel):
-    dimension: CoreDimension
+    dimension: Dimension
     reason: str
 
 
 class DimensionEvaluation(BaseModel):
-    dimension: CoreDimension
+    dimension: Dimension
     mentioned: bool
     sufficiently_specified: bool
     reason: str
@@ -93,7 +98,7 @@ class AuditItem(BaseModel):
         "UNRESOLVED_CONFLICT",
         "UNANSWERED_QUESTION",
     ]
-    dimension: Optional[CoreDimension] = None
+    dimension: Optional[Dimension] = None
     item_id: Optional[str] = None
     points: int = Field(..., ge=0)
     reason: str
@@ -109,15 +114,9 @@ class ScoreLedgerEntry(BaseModel):
 
 class ClientQuestion(BaseModel):
     priority: int = Field(..., ge=1, le=5)
-
-    # Retained for compatibility with existing consumers.
     related_to: str
-
-    # Sprint 2: explicit question classification.
     target_dimension: Optional[Dimension] = None
     atomic_topic: Optional[str] = None
-
-    # Each question must address one specific decision.
     question: str
 
 
@@ -131,13 +130,11 @@ class BriefAnalysisResponse(BaseModel):
     ambiguity_score: int = Field(..., ge=0, le=100)
     used_fallback: bool = False
 
-    # Deterministic evaluation outputs.
     dimension_evaluations: list[DimensionEvaluation] = Field(
         default_factory=list
     )
     audit_items: list[AuditItem] = Field(default_factory=list)
 
-    # The score is exactly initial_score + the sum of ledger deltas.
     initial_score: int = Field(default=0, ge=0, le=100)
     score_ledger: list[ScoreLedgerEntry] = Field(default_factory=list)
 
@@ -163,6 +160,7 @@ class ReconcileRequest(BaseModel):
         min_length=1,
         max_length=5,
     )
+    previous_analysis: Optional[BriefAnalysisResponse] = None
 
     @field_validator("original_text")
     @classmethod
