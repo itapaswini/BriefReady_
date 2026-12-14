@@ -573,3 +573,206 @@ def test_resolve_with_wrong_requirement_id_does_not_resolve_another_item(
 
     assert original_result.status == "Unclear"
     assert original_result.resolved_by is None
+
+
+def test_update_ownership_replaces_historical_assignment(monkeypatch):
+    original_text = "The client will provide images for the website."
+    answer_text = "The development team will provide images instead."
+
+    original_item = make_item(
+        item_id="images-1",
+        category="responsibility",
+        status="Confirmed",
+        summary="Client will provide images",
+        source_quote="client will provide images",
+    )
+
+    answer_item = make_item(
+        category="responsibility",
+        status="Confirmed",
+        summary="Development team will provide images",
+        source_quote="development team will provide images",
+    )
+
+    def fake_extract(text):
+        if text == original_text:
+            return [original_item.model_copy(deep=True)]
+        if text == answer_text:
+            return [answer_item.model_copy(deep=True)]
+        return []
+
+    monkeypatch.setattr(
+        reconciliation,
+        "extract_requirements",
+        fake_extract,
+    )
+
+    payload = make_payload(
+        original_text,
+        [
+            {
+                "question": "Who will provide the images?",
+                "answer": answer_text,
+                "requirement_id": "images-1",
+                "operation": "UPDATE",
+            }
+        ],
+    )
+
+    response = reconcile_client_answers(payload)
+
+    updated = next(
+        item
+        for item in response.revised_analysis.extracted_items
+        if item.id == "images-1"
+    )
+
+    clarification = next(
+        item
+        for item in response.added_items
+        if item.source_type == "clarification_answer"
+    )
+
+    assert updated.status == "Confirmed"
+    assert updated.summary == "Development team will provide images"
+    assert updated.source_quote == "client will provide images"
+    assert updated.resolved_by == "clarification-1-1"
+
+    assert clarification.status == "Confirmed"
+    assert clarification.linked_requirement_id == "images-1"
+
+    assert "Conflicting ownership" not in (
+        updated.clarification_note or ""
+    )
+    assert "Conflicting ownership" not in (
+        clarification.clarification_note or ""
+    )
+
+
+def test_responsive_design_does_not_resolve_attractive_interface():
+    original = make_item(
+        category="constraint",
+        summary="Attractive interface",
+        source_quote="attractive interface",
+    )
+
+    candidate = make_item(
+        category="constraint",
+        status="Confirmed",
+        summary="Responsive design",
+        source_quote="responsive design",
+        source_type="clarification_answer",
+    )
+
+    assert not reconciliation._candidate_matches_original_requirement(
+        candidate,
+        original,
+        "design_constraints",
+        "design_constraints",
+    )
+
+
+def test_brand_guidelines_can_resolve_design_direction():
+    original = make_item(
+        category="constraint",
+        summary="Simple design",
+        source_quote="simple design",
+    )
+
+    candidate = make_item(
+        category="constraint",
+        status="Confirmed",
+        summary="Brand guidelines specify colors and typography",
+        source_quote="brand guidelines specify colors and typography",
+        source_type="clarification_answer",
+    )
+
+    assert reconciliation._candidate_matches_original_requirement(
+        candidate,
+        original,
+        "design_constraints",
+        "design_constraints",
+    )
+
+
+def test_stock_images_do_not_resolve_written_copy_ownership():
+    original = make_item(
+        category="responsibility",
+        summary="Ownership of written copy and images",
+        source_quote="copy and images",
+    )
+
+    candidate = make_item(
+        category="responsibility",
+        status="Confirmed",
+        summary="Development team provides licensed images",
+        source_quote="licensed images",
+        source_type="clarification_answer",
+    )
+
+    assert not reconciliation._candidate_matches_original_requirement(
+        candidate,
+        original,
+        "content_ownership",
+        "content_ownership",
+    )
+
+
+def test_testing_is_not_accepted_as_a_core_feature():
+    original = make_item(
+        category="feature",
+        summary="Core app features",
+        source_quote="features",
+    )
+
+    candidate = make_item(
+        category="feature",
+        status="Confirmed",
+        summary="Project must be tested",
+        source_quote="tested",
+        source_type="clarification_answer",
+    )
+
+    assert not reconciliation._candidate_matches_original_requirement(
+        candidate,
+        original,
+        "core_features",
+        "core_features",
+    )
+
+
+def test_testing_answer_is_classified_as_constraint(monkeypatch):
+    testing_item = make_item(
+        category="feature",
+        status="Confirmed",
+        summary="Project must be tested",
+        source_quote="tested",
+    )
+
+    monkeypatch.setattr(
+        reconciliation,
+        "extract_requirements",
+        lambda text: [testing_item.model_copy(deep=True)],
+    )
+
+    monkeypatch.setattr(
+        reconciliation,
+        "verify_extracted_items",
+        lambda items, text: items,
+    )
+
+    monkeypatch.setattr(
+        reconciliation,
+        "enforce_vague_term_rules",
+        lambda items: items,
+    )
+
+    results = reconciliation._verify_answer_items(
+        answer_text="The project must be tested.",
+        question="What acceptance criteria are required?",
+        answer_index=1,
+    )
+
+    assert len(results) == 1
+    assert results[0].category == "constraint"
+    assert results[0].source_type == "clarification_answer"
