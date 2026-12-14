@@ -54,12 +54,14 @@ def analyze_request(
 
     try:
         if payload.sample_id:
+            if payload.sample_id not in SAMPLES:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Unknown sample selected.",
+                )
+
             sample = SAMPLES[payload.sample_id]
-
-            if isinstance(sample, BriefAnalysisResponse):
-                return sample
-
-            original_text: str = sample
+            original_text = sample.original_text
         else:
             original_text = payload.text
 
