@@ -12,16 +12,17 @@ It identifies ambiguity, highlights missing project information, generates targe
 
 ## Live Demo
 
-- **Application:** [BriefReady](https://briefready-2-kpqq.onrender.com)
-- **Backend Health:** [API Health Check](https://briefready-1-n0i9.onrender.com/health)
+- **Application:** https://briefready-2-kpqq.onrender.com
+- **Backend Health:** https://briefready-1-n0i9.onrender.com/health
+- **API Documentation:** https://briefready-1-n0i9.onrender.com/docs
 
 ---
 
 ## The Problem
 
-Client requests often contain incomplete requirements, vague expectations, and conflicting responsibilities.
+Client requests often contain incomplete requirements, vague expectations, and unclear responsibilities.
 
-Starting development without resolving these gaps can lead to scope creep, misunderstandings, and avoidable rework.
+Starting development without resolving these gaps can lead to scope creep, misunderstandings, delayed delivery, and avoidable rework.
 
 BriefReady helps identify these issues before project work begins.
 
@@ -31,23 +32,24 @@ BriefReady helps identify these issues before project work begins.
 - **Evidence Verification:** Checks extracted requirements against the original client request using source quotes.
 - **Requirement Classification:** Distinguishes confirmed requirements from unclear or unsupported information.
 - **Ambiguity Scoring:** Calculates a deterministic ambiguity score.
-- **Completeness Analysis:** Evaluates five dimensions of project readiness.
+- **Completeness Analysis:** Evaluates project readiness across six dimensions.
 - **Draft Brief Generation:** Organizes extracted requirements into a structured project brief.
 - **Deliverables Checklist:** Converts requirements and missing information into actionable tasks.
 - **Clarification Questions:** Generates prioritized questions for the client.
-- **Brief Reconciliation:** Processes client answers, identifies conflicting information, and generates a revised brief.
-- **Sample Projects:** Includes sample requests for quick demonstrations.
+- **Brief Reconciliation:** Processes client answers, handles requirement resolution and updates, identifies unresolved information, and produces a revised brief.
+- **Audit Trail:** Explains score adjustments and identifies the reasons behind missing or insufficient information.
+- **Sample Projects:** Includes dental clinic, e-commerce, and fitness application examples for quick demonstrations.
 
 ## How It Works
 
-1. **Submit:** Paste the original client request.
-2. **Extract:** The AI identifies requirements and relevant project details.
+1. **Submit:** Paste the original client request or select a sample.
+2. **Extract:** AI identifies requirements and relevant project details.
 3. **Verify:** Python checks source evidence and validates extracted information.
 4. **Analyze:** BriefReady evaluates ambiguity and project completeness.
 5. **Clarify:** Review missing information and answer targeted questions.
-6. **Reconcile:** Submit answers to generate an updated project brief.
+6. **Reconcile:** Submit answers to generate an updated project brief and revised score.
 
-## Five Completeness Dimensions
+## Six Completeness Dimensions
 
 BriefReady evaluates project readiness across:
 
@@ -56,16 +58,23 @@ BriefReady evaluates project readiness across:
 3. Content Ownership
 4. Deadline
 5. Definition of Done
+6. Design Constraints
 
 A higher ambiguity score indicates that more information needs clarification before work begins.
+
+## Key Engineering Improvements
+
+- **Deterministic Verification and Scoring:** Python independently verifies extracted evidence and evaluates completeness instead of relying entirely on AI-generated assessments.
+- **Reconciliation State Tracking:** Client answers can resolve existing requirements, update them, or introduce new requirements while retaining their associated evidence.
+- **Reliability and Regression Coverage:** Input validation, error handling, source evidence checks, and regression tests help protect the analysis and reconciliation workflows.
 
 ## Tech Stack
 
 ### Frontend
 - React
 - Vite
-- Tailwind CSS
 - JavaScript
+- CSS
 
 ### Backend
 - Python
@@ -74,13 +83,13 @@ A higher ambiguity score indicates that more information needs clarification bef
 - Pytest
 
 ### AI
-- Gemma model
+- Gemma (`gemma-4-31b-it`)
 - Adaption API
 
 ## Project Structure
 
 ```text
-BriefReady/
+BriefReady_/
 ├── Backend/
 │   ├── app/
 │   │   ├── routes/
@@ -96,7 +105,8 @@ BriefReady/
 │   ├── public/
 │   ├── src/
 │   │   ├── components/
-│   │   ├── api.js
+│   │   ├── services/
+│   │   │   └── api.js
 │   │   ├── App.jsx
 │   │   ├── main.jsx
 │   │   └── index.css
@@ -114,24 +124,21 @@ BriefReady/
 
 - Python 3.10 or later
 - Node.js and npm
-- An API key for the configured AI provider
+- An Adaption API key
 
 ### 1. Clone the Repository
 
 ```bash
-git clone <YOUR_GITHUB_REPOSITORY_URL>
-cd BriefReady
+git clone https://github.com/itapaswini/BriefReady_.git
+cd BriefReady_
 ```
 
 ### 2. Configure the Backend
 
+Open a terminal:
+
 ```bash
 cd Backend
-```
-
-Create and activate a virtual environment:
-
-```bash
 python -m venv .venv
 ```
 
@@ -147,7 +154,13 @@ Install dependencies:
 pip install -r requirements.txt
 ```
 
-Create your `.env` file using `.env.example` as a reference and add your Adaption API key.
+Create `Backend/.env` and add your API key:
+
+```env
+ADAPTION_API_KEY=your_actual_api_key
+```
+
+Keep the actual API key private.
 
 ### 3. Start the Backend
 
@@ -174,7 +187,11 @@ cd Frontend
 npm install
 ```
 
-Create the frontend `.env` file using `.env.example` as a reference. Configure the backend API URL according to the environment variable used in `Frontend/src/api.js`.
+Create `Frontend/.env`:
+
+```env
+VITE_API_BASE_URL=http://127.0.0.1:8000
+```
 
 ### 5. Start the Frontend
 
@@ -192,7 +209,9 @@ From the `Backend` directory:
 python -m pytest tests -v
 ```
 
-**Latest backend regression test result: 60 passed, 0 failed.**
+Latest reported local backend regression test result:
+
+**65 passed, 0 failed.**
 
 ## Production Build
 
@@ -204,6 +223,20 @@ npm run build
 
 The production build is generated in the `dist/` directory.
 
+## Deployment Configuration
+
+The deployed application uses separate frontend and backend services.
+
+Configure the following environment variables in the deployment platform:
+
+**Backend**
+- `ADAPTION_API_KEY`: Your private Adaption API key.
+
+**Frontend**
+- `VITE_API_BASE_URL`: The deployed backend base URL.
+
+Do not commit actual API keys or private environment files. Frontend environment variables prefixed with `VITE_` are included in the client build, so they must never contain secrets.
+
 ## Security
 
 - API keys and environment variables must remain private.
@@ -213,11 +246,14 @@ The production build is generated in the `dist/` directory.
 
 ## Project Status
 
-BriefReady includes the core analysis, verification, clarification, and reconciliation workflow.
+BriefReady includes the core analysis, evidence verification, clarification, and reconciliation workflows.
 
-The backend regression suite reports 60 passing tests, and the frontend production build has been successfully executed during development.
+The latest reported local backend regression run passed 65 tests. The frontend production build also completed successfully during development.
 
 ---
 
-**Developed by Team Quantum Orbit**  
-*CodeAstra India 2026 · Round 3 Finalist Project*
+**Developed by Team Quantum Orbit**
+
+CodeAstra India 2026 · Round 3 Finalist Project
+
+*Clarity Before Commitment.*
