@@ -5,7 +5,6 @@ from typing import Literal, cast
 from app.schemas.brief import (
     BriefAnalysisResponse,
     ClientQuestion,
-    CoreDimension,
     Dimension,
     DimensionEvaluation,
     ExtractedItem,
@@ -88,12 +87,6 @@ _CONTENT_OWNERSHIP_PATTERN = re.compile(
     r".{0,60}?\b(?:provided|supplied|created|written|prepared|delivered|sourced)"
     r"\s+by\s+(?:the client|client|customer|us|your team|our team)\b"
     r"|"
-    r"\b(?:licensed|royalty[- ]free|stock|third[- ]party)\s+"
-    r"(?:images?|photos?|photographs?|pictures?|visuals?|media|assets?)\b"
-    r"|"
-    r"\b(?:images?|photos?|photographs?|pictures?|visuals?|media|assets?)\b"
-    r".{0,50}\b(?:licensed|licen[cs]ed|royalty[- ]free|stock|third[- ]party)\b"
-    r"|"
     r"we have (?:our )?(?:logo|content|copy|text|images?|photos?|assets?) ready"
     r")\b",
     re.IGNORECASE,
@@ -123,12 +116,6 @@ _CONTENT_DELIVERY_PATTERN = re.compile(
     r"\b(?:copy|content|text|images?|photos?|pictures?|"
     r"illustrations?|graphics?|videos?|media|"
     r"product data|catalogue data|catalog data)\b"
-    r"|"
-    r"\b(?:licensed|royalty[- ]free|stock|third[- ]party)\s+"
-    r"(?:images?|photos?|photographs?|pictures?|visuals?|media|assets?)\b"
-    r"|"
-    r"\b(?:images?|photos?|photographs?|pictures?|visuals?|media|assets?)\b"
-    r".{0,50}\b(?:licensed|licen[cs]ed|royalty[- ]free|stock|third[- ]party)\b"
     r"|"
     r"\bwe have (?:our )?(?:content|copy|text|images?|photos?) ready\b"
     r")",
@@ -185,6 +172,10 @@ DIMENSION_DEFAULTS: dict[str, tuple[str, str]] = {
     "definition_of_done": (
         "Acceptance criteria, deployment environment, and final sign-off conditions are unset.",
         "What specific acceptance criteria and deployment steps must be completed for final sign-off?",
+    ),
+    "design_constraints": (
+        "Visual direction, brand standards, and concrete design requirements are not sufficiently specified.",
+        "Which approved design references, brand guidelines, colours, typography, and layout standards should be followed?",
     ),
 }
 
@@ -310,6 +301,24 @@ def enforce_vague_term_rules(
     return updated
 
 
+_DEFINITION_OF_DONE_PATTERN = re.compile(
+    r"\b(?:"
+    r"acceptance criteria|sign[-.]off|approved by|"
+    r"client approval|client approves|"
+    r"completion criteria|done when|complete when|"
+    r"project is complete|project will be considered complete|"
+    r"considered complete|must be met|final version|"
+    r"all agreed features|feature testing|all tests pass|"
+    r"tested on desktop|tested on mobile|"
+    r"tested across desktop and mobile|"
+    r"deployment environment|hosting environment|"
+    r"deployment and handoff|"
+    r"quality assurance criteria"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
 def _classify_item_dimension(item: ExtractedItem) -> Dimension:
     combined = f"{item.summary} {item.source_quote}".lower()
     note = (item.clarification_note or "").lower()
@@ -317,13 +326,7 @@ def _classify_item_dimension(item: ExtractedItem) -> Dimension:
     if "project-type conflict:" in note:
         return "pages_or_scope"
 
-    if re.search(
-        r"\b(?:acceptance criteria|sign[-.]off|approved by|"
-        r"client approval|client approves|testing|qa|deployment|hosting|"
-        r"handoff|completion criteria|done when|complete when|"
-        r"project is complete|feature testing|all tests pass)\b",
-        combined,
-    ):
+    if _DEFINITION_OF_DONE_PATTERN.search(combined):
         return "definition_of_done"
 
     ownership_evidence = bool(
@@ -431,7 +434,7 @@ def _has_bounded_scope(item: ExtractedItem) -> bool:
 _PAGE_NAME_PATTERN = re.compile(
     r"\b(home|about|services?|contact|faq|pricing|"
     r"product\s+detail|products?|cart|checkout|blog|"
-    r"portfolio|team|careers?|testimonials?)\b",
+    r"portfolio|team|careers?|testimonials?|doctors?)\b",
     re.IGNORECASE,
 )
 
@@ -439,7 +442,7 @@ _STANDALONE_PAGE_PATTERN = re.compile(
     r"^\s*(?:the\s+)?"
     r"(home|about|services?|contact|faq|pricing|"
     r"product\s+detail|products?|cart|checkout|blog|"
-    r"portfolio|team|careers?|testimonials?)"
+    r"portfolio|team|careers?|testimonials?|doctors?)"
     r"\s*(?:page|screen)?\s*[.!]?\s*$",
     re.IGNORECASE,
 )
@@ -509,6 +512,9 @@ def _content_ownership_status(
     unclear = False
 
     for item in items:
+        if item.resolved_by:
+            continue
+
         is_clarification = item.source_type == "clarification_answer"
 
         if item.linked_requirement_id and not is_clarification:
@@ -527,7 +533,7 @@ def _content_ownership_status(
             mentioned |= _assets_in(combined_text)
 
         if item.status != "Confirmed":
-            if not item.resolved_by and is_ownership:
+            if is_ownership:
                 unclear = True
             continue
 
@@ -554,7 +560,8 @@ def _content_ownership_status(
                 and bool(re.search(
                     r"\b(?:provide|provided|supply|supplied|create|created|"
                     r"write|written|source|sourced|license[sd]?|licensed|"
-                    r"stock|royalty[- ]free|third[- ]party|purchase[sd]?)\b",
+                    r"stock|royalty[- ]free|third[- ]party|purchase[sd]?|"
+                    r"responsible for|handle|handles|handling)\b",
                     clause,
                     re.IGNORECASE,
                 ))
@@ -584,12 +591,58 @@ def _content_ownership_status(
     return gaps, sources, settled
 
 
+def _design_constraints_are_satisfied(
+    items: list[ExtractedItem],
+) -> bool:
+    eligible = [
+        item for item in items
+        if not item.resolved_by
+        and (
+            not item.linked_requirement_id
+            or item.source_type == "clarification_answer"
+        )
+        and item.status == "Confirmed"
+        and _classify_item_dimension(item) == "design_constraints"
+    ]
+
+    if not eligible:
+        return False
+
+    text = " ".join(
+        f"{item.summary} {item.source_quote}"
+        for item in eligible
+    ).lower()
+
+    strong_reference = bool(re.search(
+        r"\b(?:brand guidelines|brand guide|style guide|"
+        r"design system|approved wireframe|reference design|"
+        r"reference website|reference site|design specifications)\b",
+        text,
+    ))
+
+    has_palette = bool(re.search(
+        r"\b(?:colour palette|color palette|brand colours|brand colors|"
+        r"hex colours|hex colors)\b",
+        text,
+    ))
+
+    has_typography = bool(re.search(
+        r"\b(?:typography|font family|font style|specified fonts?)\b",
+        text,
+    ))
+
+    return strong_reference or (has_palette and has_typography)
+
+
 def _dimension_is_satisfied(
     dimension: str,
     items: list[ExtractedItem],
 ) -> bool:
     if dimension == "content_ownership":
         return _content_ownership_status(items)[2]
+
+    if dimension == "design_constraints":
+        return _design_constraints_are_satisfied(items)
 
     eligible = [
         item for item in items
@@ -612,7 +665,25 @@ def _dimension_is_satisfied(
         text = f"{item.summary} {item.source_quote}".lower()
 
         if dimension == "core_features":
-            if item.category == "feature":
+            if item.category != "feature":
+                continue
+
+            has_action = bool(re.search(
+                r"\b(?:"
+                r"book|booking|schedule|cancel|reschedule|"
+                r"pay|payment|purchase|checkout|register|"
+                r"login|log in|sign in|"
+                r"search|filter|track|upload|download|"
+                r"send|receive|create|update|delete|"
+                r"manage|view|submit|"
+                r"should be able to|must be able to|"
+                r"can"
+                r")\b",
+                text,
+                re.IGNORECASE,
+            ))
+
+            if has_action:
                 return True
 
         elif dimension == "deadline":
@@ -629,14 +700,7 @@ def _dimension_is_satisfied(
                 return True
 
         elif dimension == "definition_of_done":
-            if re.search(
-                r"\b(?:acceptance criteria|sign[-.]off|"
-                r"approved by|client approval|client approves|"
-                r"all tests pass|all agreed features pass testing|"
-                r"feature testing|completion criteria|done when|"
-                r"complete when|project is complete)\b",
-                text,
-            ):
+            if _DEFINITION_OF_DONE_PATTERN.search(text):
                 return True
 
     return False
@@ -906,6 +970,7 @@ def _generate_clarification_questions(
             "content_ownership": "Content and asset ownership",
             "deadline": "Project delivery date",
             "definition_of_done": "Acceptance and sign-off criteria",
+            "design_constraints": "Visual design constraints",
         }[dimension]
 
         questions.append(
@@ -929,8 +994,6 @@ def build_brief_response(
 ) -> BriefAnalysisResponse:
     items = enforce_vague_term_rules(verified_items)
 
-    # Keep linked clarification answers active because they contain
-    # the client's actual evidence for the revised brief.
     active_items = [
         item for item in items
         if not item.resolved_by
@@ -940,24 +1003,18 @@ def build_brief_response(
         )
     ]
 
+    all_dimensions = list(DIMENSION_DEFAULTS)
+
     confirmed_by_dim: dict[str, list[ExtractedItem]] = {
-        dimension: [] for dimension in DIMENSION_DEFAULTS
+        dimension: [] for dimension in all_dimensions
     }
 
     unclear_by_dim: dict[str, list[ExtractedItem]] = {
-        dimension: [] for dimension in DIMENSION_DEFAULTS
+        dimension: [] for dimension in all_dimensions
     }
-
-    design_items = [
-        item for item in active_items
-        if _classify_item_dimension(item) == "design_constraints"
-    ]
 
     for item in active_items:
         dimension = _classify_item_dimension(item)
-
-        if dimension == "design_constraints":
-            continue
 
         if item.status == "Confirmed":
             confirmed_by_dim[dimension].append(item)
@@ -977,9 +1034,7 @@ def build_brief_response(
         ownership_pending: list[str] = []
 
         if dimension == "content_ownership":
-            gaps, ownership_sources, _settled = _content_ownership_status(
-                items
-            )
+            gaps, ownership_sources, _settled = _content_ownership_status(items)
             ownership_pending = (
                 [f"ownership of {gap}" for gap in gaps]
                 or _unique_summaries(unclear_items)
@@ -1005,7 +1060,6 @@ def build_brief_response(
         )
 
         mentioned_items = confirmed_items + unclear_items + ownership_sources
-
         mentioned = bool(mentioned_items)
 
         evidence = list(dict.fromkeys(
@@ -1039,7 +1093,7 @@ def build_brief_response(
 
             missing_dimensions.append(
                 MissingDimension(
-                    dimension=cast(CoreDimension, dimension),
+                    dimension=cast(Dimension, dimension),
                     reason=missing_reason,
                 )
             )
@@ -1064,7 +1118,7 @@ def build_brief_response(
 
             missing_dimensions.append(
                 MissingDimension(
-                    dimension=cast(CoreDimension, dimension),
+                    dimension=cast(Dimension, dimension),
                     reason=missing_reason,
                 )
             )
@@ -1073,43 +1127,12 @@ def build_brief_response(
 
         dimension_evaluations.append(
             DimensionEvaluation(
-                dimension=cast(CoreDimension, dimension),
+                dimension=cast(Dimension, dimension),
                 mentioned=mentioned,
                 sufficiently_specified=satisfied,
                 reason=evaluation_reason,
                 evidence=evidence,
             )
-        )
-
-    if design_items:
-        design_confirmed = [
-            item for item in design_items
-            if item.status == "Confirmed"
-        ]
-
-        design_unclear = [
-            item for item in design_items
-            if item.status == "Unclear"
-        ]
-
-        design_parts = []
-
-        confirmed_summaries = _unique_summaries(design_confirmed)
-        unclear_summaries = _unique_summaries(design_unclear)
-
-        if confirmed_summaries:
-            design_parts.append("; ".join(confirmed_summaries))
-
-        if unclear_summaries:
-            design_parts.append(
-                "Still to be confirmed: "
-                + "; ".join(unclear_summaries[:3])
-            )
-
-        draft_brief["design_constraints"] = (
-            "; ".join(design_parts)
-            if design_parts
-            else "To be confirmed"
         )
 
     questions = _generate_clarification_questions(
@@ -1146,12 +1169,21 @@ def build_brief_response(
             "Confirm core deliverables and project scope with client"
         )
 
-    for item in active_items:
-        if item.status == "Unclear":
-            action = _clarification_action(item)
+    unclear_dimensions_added: set[str] = set()
 
-            if action not in deliverables_checklist:
-                deliverables_checklist.append(action)
+    for item in active_items:
+        if item.status != "Unclear":
+            continue
+
+        dimension = _classify_item_dimension(item)
+
+        if dimension in unclear_dimensions_added:
+            continue
+
+        deliverables_checklist.append(
+            _clarification_action(item)
+        )
+        unclear_dimensions_added.add(dimension)
 
     missing_actions = {
         "definition_of_done": (
@@ -1166,28 +1198,56 @@ def build_brief_response(
             "Confirm who supplies copy, images, and other assets"
         ),
         "deadline": "Confirm the target launch date and key milestones",
+        "design_constraints": (
+            "Confirm approved visual references and concrete design standards"
+        ),
     }
 
     for missing in missing_dimensions:
-        action = missing_actions[missing.dimension]
+        dimension = missing.dimension
+
+        if dimension in unclear_dimensions_added:
+            continue
+
+        action = missing_actions[dimension]
 
         if action not in deliverables_checklist:
             deliverables_checklist.append(action)
 
     score_ledger = []
 
-    unclear_dimensions = {
-        _classify_item_dimension(item)
-        for item in active_items
-        if item.status == "Unclear"
-        and _classify_item_dimension(item) in DIMENSION_DEFAULTS
-    }
-
     missing_names = {
         missing.dimension for missing in missing_dimensions
     }
 
-    for dimension in sorted(unclear_dimensions - missing_names):
+    for missing in missing_dimensions:
+        score_ledger.append(
+            {
+                "rule": "MISSING_DIMENSION",
+                "delta": 10,
+                "dimension": missing.dimension,
+                "reason": missing.reason,
+            }
+        )
+
+    all_scored_dimensions = {
+        "pages_or_scope",
+        "core_features",
+        "content_ownership",
+        "deadline",
+        "definition_of_done",
+        "design_constraints",
+    }
+
+    unclear_dimensions = {
+        _classify_item_dimension(item)
+        for item in active_items
+        if item.status == "Unclear"
+    }
+
+    for dimension in sorted(
+        (unclear_dimensions & all_scored_dimensions) - missing_names
+    ):
         score_ledger.append(
             {
                 "rule": "UNRESOLVED_DIMENSION",
@@ -1197,16 +1257,6 @@ def build_brief_response(
                     f"At least one active requirement in {dimension} "
                     "remains unclear."
                 ),
-            }
-        )
-
-    for missing in missing_dimensions:
-        score_ledger.append(
-            {
-                "rule": "MISSING_DIMENSION",
-                "delta": 10,
-                "dimension": missing.dimension,
-                "reason": missing.reason,
             }
         )
 
