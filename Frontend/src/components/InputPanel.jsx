@@ -12,6 +12,13 @@ export default function InputPanel({
   sampleId,
 }) {
   const remaining = MAX_LENGTH - text.length;
+  const isEmpty = !text.trim();
+  const limitReached = remaining === 0;
+
+  function handleClear() {
+    if (loading || !text) return;
+    setText("");
+  }
 
   return (
     <section className="panel input-panel">
@@ -28,7 +35,9 @@ export default function InputPanel({
         </div>
 
         <span className="privacy-pill">
-          <span className="tiny-lock" aria-hidden="true">◆</span>
+          <span className="tiny-lock" aria-hidden="true">
+            ◆
+          </span>
           Private analysis
         </span>
       </div>
@@ -48,6 +57,7 @@ export default function InputPanel({
         placeholder="Example: We need a website for our business with online bookings. It should look modern and be ready soon..."
         disabled={loading}
         aria-describedby="brief-input-guidance brief-input-count"
+        aria-invalid={limitReached}
       />
 
       <div className="input-meta">
@@ -58,19 +68,25 @@ export default function InputPanel({
 
         <span
           id="brief-input-count"
-          className={remaining === 0 ? "limit-reached" : ""}
+          className={limitReached ? "limit-reached" : ""}
           aria-live="polite"
         >
-          {text.length.toLocaleString()} / 8,000
+          {text.length.toLocaleString()} / {MAX_LENGTH.toLocaleString()}
         </span>
       </div>
+
+      {limitReached && (
+        <p className="input-limit-message" role="status">
+          You've reached the 8,000-character limit.
+        </p>
+      )}
 
       <div className="input-actions">
         <button
           className="primary-button"
           type="button"
           onClick={onAnalyze}
-          disabled={loading || !text.trim()}
+          disabled={loading || isEmpty}
           aria-busy={loading}
         >
           {loading ? (
@@ -89,7 +105,7 @@ export default function InputPanel({
         <button
           className="text-button"
           type="button"
-          onClick={() => setText("")}
+          onClick={handleClear}
           disabled={loading || !text}
         >
           Clear
